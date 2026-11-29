@@ -46,7 +46,7 @@ void giAutoRaygen() {
   // origin (median 5.8 mm, min 0.4 mm) on the receiver's own surface family,
   // re-adding the lamp's direct light as "bounce". Native GI does not show it.
   // Minimum travel scales with linear depth for reconstruction precision.
-  {const float giDepth=abs(asfloat(receiver.r1.w));
+  {const float giDepth=abs(linearDepth.Load(int3(pixel,0)).x);
    ray.TMin=isfinite(giDepth)?clamp(GI_RAY_TMIN*giDepth,.02f,.08f):.02f;}
 #endif
   ray.TMax=asfloat(controls.x)*(.8f+.4f*draw.range);
