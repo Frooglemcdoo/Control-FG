@@ -24,12 +24,12 @@ inline std::uint64_t GIAuditRedBytes(uint w,uint h){return std::uint64_t(GIAudit
 inline uint GIAuditX(uint w){const auto n=GIAuditWidth(w);return std::min(w-n,w/5>n/2?w/5-n/2:0u);}
 inline uint GIAuditY(uint h){return (h-GIAuditHeight(h))/2;}
 inline float GIAuditLuma(const float* c){return c[0]*.2126f+c[1]*.7152f+c[2]*.0722f;}
-struct GIAuditExample {uint index=0;float luminance=0,ratio=0;};
+struct GIAuditExample {uint index=0;float luminance=0,ratio=0;uint channel=0;};
 struct GIAuditSummary {
  uint valid=0,guided=0,invalid=0,spikes=0,downweightedSpikes=0;
  uint small2=0,small4=0,small10=0,peakDirectionMismatch=0,peakInsideUncovered=0;
  uint producerStampMismatch=0,producerWeightMismatch=0,producerDirectionMismatch=0,producerHitMismatch=0;
- uint redOutliers=0;std::array<GIAuditExample,12> redExamples{};
+ uint redOutliers=0;std::array<GIAuditExample,12> redExamples{};std::array<uint,3> channelOutliers{};
  double rawSum=0,weightedSum=0;
  std::array<GIAuditExample,12> smallExamples{};
  std::array<GIAuditExample,12> examples{};
@@ -53,12 +53,15 @@ inline GIAuditSummary GIAuditSummarize(const GIAutoPixelAudit* p,uint w,uint h){
    GIAuditExample e{i,l[i],ratio};for(auto& top:s.smallExamples)if(e.luminance>top.luminance)std::swap(e,top);
   }
   const auto& rgb=p[i].weighted;
-  if((p[i].flags&5)==5&&rgb[0]>1.25f*std::max(rgb[1],rgb[2])){
+  // R495 probe: dominant-channel outliers (red, green or blue), not red only.
+  const uint c=rgb[1]>rgb[0]?(rgb[2]>rgb[1]?2u:1u):(rgb[2]>rgb[0]?2u:0u);
+  const float otherMax=std::max(rgb[(c+1)%3],rgb[(c+2)%3]);
+  if((p[i].flags&5)==5&&rgb[c]>1.25f*otherMax){
    std::array<float,25> reds{};uint rn=0;
-   for(int dy=-2;dy<=2;++dy)for(int dx=-2;dx<=2;++dx){const auto& q=p[size_t(int(y)+dy)*w+size_t(int(x)+dx)];reds[rn++]=(q.flags&5)==5&&std::isfinite(q.weighted[0])?q.weighted[0]:0;}
+   for(int dy=-2;dy<=2;++dy)for(int dx=-2;dx<=2;++dx){const auto& q=p[size_t(int(y)+dy)*w+size_t(int(x)+dx)];reds[rn++]=(q.flags&5)==5&&std::isfinite(q.weighted[c])?q.weighted[c]:0;}
    std::nth_element(reds.begin(),reds.begin()+12,reds.end());
-   const float redRatio=rgb[0]/std::max(reds[12],1e-10f);
-   if(redRatio>2){++s.redOutliers;GIAuditExample e{i,rgb[0]-std::max(rgb[1],rgb[2]),redRatio};for(auto& top:s.redExamples)if(e.luminance>top.luminance)std::swap(e,top);}
+   const float redRatio=rgb[c]/std::max(reds[12],1e-10f);
+   if(redRatio>2){++s.redOutliers;++s.channelOutliers[c];GIAuditExample e{i,rgb[c]-otherMax,redRatio,c};for(auto& top:s.redExamples)if(e.luminance>top.luminance)std::swap(e,top);}
   }
   if(l[i]<=.001f||ratio<=10)continue;
   ++s.spikes;if(p[i].weight<1)++s.downweightedSpikes;

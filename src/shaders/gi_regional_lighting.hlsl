@@ -97,7 +97,10 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
   valid=valid&&all(isfinite(rgb))&&all(rgb>=0)&&isfinite(draw.weight)&&
         draw.weight>=0&&draw.weight<=(selection.rayCount==10?1.66667:2.00001);
   if(auditIndex!=0xffffffff){
-   float score=rgb.r*draw.weight;
+   // R495 probe: record the ray contributing the most saturated colour in any
+   // channel (red, green or blue), so green/blue outliers are traceable too.
+   const float3 cw=rgb*draw.weight;
+   float score=max(max(cw.r-max(cw.g,cw.b),cw.g-max(cw.r,cw.b)),cw.b-max(cw.r,cw.g));
    if(all(isfinite(rgb))&&all(rgb>=0)&&isfinite(draw.weight)&&draw.weight>0&&score>redScore){
     redScore=score;redTerms=receiver.terms;float3 secondary=asfloat(receiver.r15.xyz);
     redA.position.x=rgb.x;redA.position.y=rgb.y;redA.position.z=rgb.z;redA.energy=draw.weight;

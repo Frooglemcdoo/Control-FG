@@ -122,14 +122,14 @@ inline void Collect()noexcept {
 #ifdef CONTROL_GI_REGIONAL
      const UINT redRays=owner->target.Selection().rayCount;
      const auto* redBase=reinterpret_cast<const gi_reuse::GIAutoRedAudit*>(reinterpret_cast<const unsigned char*>(pixels+size_t(w)*h)+gi_reuse::GIAuditProducerBytes(w,h,redRays));
-     Log("GI_AUTO_R484 red_summary frame=%u red_outliers=%u criterion=R_gt_1.25_maxGB_local_R_ratio_gt_2 luma_floor=0.00001 rr_stage=not_captured",owner->output.frame,s.redOutliers);
+     Log("GI_PROBE chroma_summary frame=%u outliers=%u red=%u green=%u blue=%u criterion=dominant_gt_1.25_others_local_ratio_gt_2",owner->output.frame,s.redOutliers,s.channelOutliers[0],s.channelOutliers[1],s.channelOutliers[2]);
      for(const auto& e:s.redExamples)if(e.luminance>0){const auto& v=pixels[e.index];const auto& red=redBase[e.index];
-      Log("GI_AUTO_R484 red_trace frame=%u pixel=(%u,%u) local_red_ratio=%.6g material=%u ray=%u raw_ray_rgb=(%.9g,%.9g,%.9g) secondary_rgb=(%.9g,%.9g,%.9g) throughput_rgb=(%.9g,%.9g,%.9g) weight=%.9g fade=%.9g hit=(%.6f,%.6f,%.6f) raw_mean_rgb=(%.9g,%.9g,%.9g) final_gi_rgb=(%.9g,%.9g,%.9g)",owner->output.frame,px(e.index),py(e.index),e.ratio,red.material,red.ray,red.raw[0],red.raw[1],red.raw[2],red.secondary[0],red.secondary[1],red.secondary[2],red.throughput[0],red.throughput[1],red.throughput[2],red.weight,red.scale,red.position[0],red.position[1],red.position[2],v.raw[0],v.raw[1],v.raw[2],v.weighted[0],v.weighted[1],v.weighted[2]);
+      Log("GI_PROBE chroma_trace channel=%c frame=%u pixel=(%u,%u) local_ratio=%.6g material=%u ray=%u raw_ray_rgb=(%.9g,%.9g,%.9g) secondary_rgb=(%.9g,%.9g,%.9g) throughput_rgb=(%.9g,%.9g,%.9g) weight=%.9g fade=%.9g hit=(%.6f,%.6f,%.6f) raw_mean_rgb=(%.9g,%.9g,%.9g) final_gi_rgb=(%.9g,%.9g,%.9g)","RGB"[e.channel<3?e.channel:0],owner->output.frame,px(e.index),py(e.index),e.ratio,red.material,red.ray,red.raw[0],red.raw[1],red.raw[2],red.secondary[0],red.secondary[1],red.secondary[2],red.throughput[0],red.throughput[1],red.throughput[2],red.weight,red.scale,red.position[0],red.position[1],red.position[2],v.raw[0],v.raw[1],v.raw[2],v.weighted[0],v.weighted[1],v.weighted[2]);
       const char* termNames[]={"texture","tint","volume","surface","point","spot","sentinel","brdf"};
-      for(unsigned term=0;term<8;++term)Log("GI_AUTO_R484 red_term frame=%u pixel=(%u,%u) ray=%u term=%s rgb=(%.9g,%.9g,%.9g) aux=%.9g",owner->output.frame,px(e.index),py(e.index),red.ray,termNames[term],red.terms[term][0],red.terms[term][1],red.terms[term][2],red.terms[term][3]);
+      for(unsigned term=0;term<8;++term)Log("GI_PROBE chroma_term frame=%u pixel=(%u,%u) ray=%u term=%s rgb=(%.9g,%.9g,%.9g) aux=%.9g",owner->output.frame,px(e.index),py(e.index),red.ray,termNames[term],red.terms[term][0],red.terms[term][1],red.terms[term][2],red.terms[term][3]);
       const auto* packets=reinterpret_cast<const float*>(pixels+size_t(w)*h);const auto* origin=packets+size_t(e.index)*(redRays+1)*4;UINT stamp=0;std::memcpy(&stamp,origin+3,4);
       if(stamp==owner->target.Selection().sampleFrame&&red.ray<redRays){const auto* direction=origin+4*(red.ray+1);
-       Log("GI_AUTO_R484 red_producer frame=%u pixel=(%u,%u) ray=%u origin=(%.9g,%.9g,%.9g) direction=(%.9g,%.9g,%.9g) producer_weight=%.9g evaluator_weight=%.9g",owner->output.frame,px(e.index),py(e.index),red.ray,origin[0],origin[1],origin[2],direction[0],direction[1],direction[2],direction[3],red.weight);
+       Log("GI_PROBE chroma_producer frame=%u pixel=(%u,%u) ray=%u origin=(%.9g,%.9g,%.9g) direction=(%.9g,%.9g,%.9g) producer_weight=%.9g evaluator_weight=%.9g",owner->output.frame,px(e.index),py(e.index),red.ray,origin[0],origin[1],origin[2],direction[0],direction[1],direction[2],direction[3],red.weight);
       }
      }
 #endif

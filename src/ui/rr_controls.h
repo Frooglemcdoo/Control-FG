@@ -103,6 +103,13 @@ inline DWORD WINAPI ThreadProc(LPVOID) noexcept {
   control_diagnostics::PublishCaptureActivity(false,capturing,gi_scene_capture::Enabled());
   if(capturing){gi_phase_audit::Poll();DrainDiagnosticLog();}
 
+  // R495 probe: Alt+Home shows/hides the orange GI probe box in normal launches.
+  // Alt+arrows move it, Alt+Insert records 10 analysed snapshots to the probe log.
+  {static bool probeVisible=false,probeHeld=false;
+   const bool probeKey=foreground&&(GetAsyncKeyState(VK_MENU)&0x8000)&&(GetAsyncKeyState(VK_HOME)&0x8000);
+   if(probeKey&&!probeHeld){probeVisible=!probeVisible;Log("GI_PROBE box_visible=%d",probeVisible?1:0);if(!probeVisible)gi_auto_box::Close();}
+   probeHeld=probeKey;
+   if(probeVisible&&game&&!gi_scene_capture::Enabled())gi_auto_box::Tick(game);}
   render_fps::Tick(game,now);
   if(!panel)continue;
   if(!foreground){Close(panel);continue;}
