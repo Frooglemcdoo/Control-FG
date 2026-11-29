@@ -32,6 +32,7 @@ static float gRayScale=0;
 static float gRayLevel=-1;
 static uint gRayCount=0;
 static bool gRayPending=false;
+static float3 gRayColor=0;
 #ifdef GI_HALF_RES
 // 0 = nothing to reconstruct, 1 = active (traced), 2 = inactive, needs reconstruction.
 static uint gHalfState=0;
@@ -156,7 +157,7 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
  GIRedTermsWrite(auditIndex,redTerms,selection.rayCount);
  #ifdef GI_RAY_CLAMP
  gRayScale=scale/float(selection.rayCount);gRayCount=selection.rayCount;
- gRayLevel=GIRayMaxChannel(scale*radiance);gRayPending=true;
+ gRayLevel=GIRayMaxChannel(scale*radiance);gRayColor=scale*radiance;gRayPending=true;
  #else
  g_rwtDiffuseGIColorTarget[id.xy]=float4(scale*radiance,1);
  #endif
@@ -173,6 +174,9 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
 groupshared uint blockSlot[2], blockWinner[2], score[128];
 #ifdef GI_RAY_CLAMP
 groupshared float rayLevel[128];
+#ifdef GI_RAY_CHROMA
+groupshared float3 rayColor[128];
+#endif
 #ifdef GI_HALF_RES
 #ifndef GI_RAY_CLAMP
 #error GI_HALF_RES requires GI_RAY_CLAMP (deferred GI target write)
@@ -197,6 +201,9 @@ void main(uint3 id:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
  score[lane]=(candidate.valid&&receiverKey.valid)?asuint(candidate.energy):0;
 #ifdef GI_RAY_CLAMP
  rayLevel[lane]=gRayPending?gRayLevel:-1.0f;
+#ifdef GI_RAY_CHROMA
+ rayColor[lane]=gRayColor;
+#endif
 #endif
 #ifdef GI_HALF_RES
  halfState[lane]=gRayPending?1u:gHalfState==2u?2u:0u;
@@ -215,13 +222,47 @@ void main(uint3 id:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
     if(v>=0){levelSum+=v;levelTop=max(levelTop,v);++levelCount;}
    }
   }
+#ifdef GI_RAY_CHROMA
+  // Robust neighbourhood colour: sum of valid neighbours minus the brightest one.
+  float3 colorSum=0,colorTop=0;float colorTopLevel=-1;
+  [unroll]for(int cy=-2;cy<=2;++cy){
+   [unroll]for(int cx=-2;cx<=2;++cx){
+    const int qx=lx+cx,qy=ly+cy;
+    if((cx==0&&cy==0)||qx<0||qx>=8||qy<0||qy>=16)continue;
+    const uint q=uint(qy*8+qx);
+    if(rayLevel[q]<0)continue;
+    colorSum+=rayColor[q];
+    if(rayLevel[q]>colorTopLevel){colorTopLevel=rayLevel[q];colorTop=rayColor[q];}
+   }
+  }
+  const float3 neighbourColor=levelCount>=2u?(colorSum-colorTop)/float(levelCount-1u):0;
+  const float3 lumaW=float3(.2126f,.7152f,.0722f);
+  const float neighbourLuma=dot(neighbourColor,lumaW);
+  const float3 neighbourChroma=neighbourColor/max(neighbourLuma,1e-6f);
+#endif
   float3 clamped=0;
   const bool limit=levelCount>=3u;
   const float limitValue=limit?GI_RAY_CLAMP*((levelSum-levelTop)/float(levelCount-1u))+GI_RAY_CLAMP_EPS:0;
   [loop]for(uint r=0;r<gRayCount;++r){
    const float3 c=gRayC[r]*gRayScale;
    const float m=GIRayMaxChannel(c);
-   clamped+=(limit&&m>limitValue)?c*(limitValue/m):c;
+   float3 limited=(limit&&m>limitValue)?c*(limitValue/m):c;
+#ifdef GI_RAY_CHROMA
+   // Chroma guard: a ray bright enough to dominate its pixel (its share above
+   // the neighbourhood's per-ray share) is pulled toward the neighbourhood hue,
+   // keeping its luminance. Rays that agree with their surroundings, or are dim,
+   // keep their own colour. Catches saturated (e.g. green) hits that pass the
+   // brightness limit because the neighbourhood is already bright.
+   if(limit&&neighbourLuma>1e-6f){
+    const float rayLuma=dot(limited,lumaW);
+    if(rayLuma>1e-6f){
+     const float keep=saturate(GI_RAY_CHROMA*neighbourLuma/(float(gRayCount)*rayLuma));
+     limited=rayLuma*lerp(neighbourChroma,limited/rayLuma,keep);
+     limited=max(limited,0);
+    }
+   }
+#endif
+   clamped+=limited;
   }
   g_rwtDiffuseGIColorTarget[id.xy]=float4(clamped,1);
 #ifdef GI_HALF_RES
