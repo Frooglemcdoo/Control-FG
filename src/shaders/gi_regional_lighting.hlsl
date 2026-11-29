@@ -220,7 +220,34 @@ void main(uint3 id:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
   }
   float3 clamped=0;
   const bool limit=levelCount>=3u;
+#ifdef GI_RAY_CLAMP_MEDIAN
+  // Median neighbour level (lower median). Probe 31652: beside the green lamp,
+  // ~4% of pixels are outliers (green lamp-shade hits, red folder hits), so a
+  // 5x5 window often holds two or more; dropping only the brightest neighbour
+  // let the mean rise and outliers 20-370x their neighbours passed. The median
+  // is not moved by a minority of bright neighbours.
+  float levels[24];uint slot=0;
+  [unroll]for(int my=-2;my<=2;++my){
+   [unroll]for(int mx=-2;mx<=2;++mx){
+    if(mx==0&&my==0)continue;
+    const int qx=lx+mx,qy=ly+my;
+    const float v=(qx<0||qx>=8||qy<0||qy>=16)?-1.0f:rayLevel[qy*8+qx];
+    levels[slot++]=v>=0?v:3.0e38f;
+   }
+  }
+  float medianLevel=0;
+  if(limit){
+   const uint target=(levelCount-1u)/2u;
+   [unroll]for(uint i=0;i<24u;++i){
+    uint below=0,belowEq=0;
+    [unroll]for(uint j=0;j<24u;++j){below+=levels[j]<levels[i]?1u:0u;belowEq+=levels[j]<=levels[i]?1u:0u;}
+    if(levels[i]<3.0e38f&&below<=target&&target<belowEq)medianLevel=levels[i];
+   }
+  }
+  const float limitValue=limit?GI_RAY_CLAMP*medianLevel+GI_RAY_CLAMP_EPS:0;
+#else
   const float limitValue=limit?GI_RAY_CLAMP*((levelSum-levelTop)/float(levelCount-1u))+GI_RAY_CLAMP_EPS:0;
+#endif
   [loop]for(uint r=0;r<gRayCount;++r){
    const float3 c=gRayC[r]*gRayScale;
    const float m=GIRayMaxChannel(c);
