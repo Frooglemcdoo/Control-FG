@@ -225,6 +225,28 @@ void main(uint3 id:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
   // Median (probe 43968) crushed legitimately sparse light in dark areas and
   // caused boiling; mean-minus-max let lamp-shade outliers through when a 5x5
   // window held two or more outliers (~4% density). Three are rarely exceeded.
+#if defined(GI_RAY_CLAMP_TRIM_FRAC)
+  // Proportional trim (probe 92256): dropping a fixed three over-trimmed tile
+  // corners (3 of 8 neighbours) and under-trimmed the centre (3 of 24), so clamp
+  // strength followed the 8x16 group grid in dark areas. Beside the projector
+  // screen ~8-15% of pixels carry screen bounce, more than three of 24. Drop
+  // (count+2)/5 brightest: 24->5, 14->3, 8->2.
+  float tk[6]={0,0,0,0,0,0};
+  [unroll]for(int ty=-2;ty<=2;++ty){
+   [unroll]for(int tx=-2;tx<=2;++tx){
+    const int qx=lx+tx,qy=ly+ty;
+    if((tx==0&&ty==0)||qx<0||qx>=8||qy<0||qy>=16)continue;
+    float v=rayLevel[qy*8+qx];
+    if(v<0)continue;
+    [unroll]for(uint k=0;k<6u;++k){const float hi=max(tk[k],v);v=min(tk[k],v);tk[k]=hi;}
+   }
+  }
+  const uint dropCount=min(6u,(levelCount+2u)/5u);
+  float dropped=0;
+  [unroll]for(uint k=0;k<6u;++k)dropped+=k<dropCount?tk[k]:0;
+  const bool trimmed=levelCount>=6u;
+  const float trimLevel=trimmed?(levelSum-dropped)/float(levelCount-dropCount):(levelSum-levelTop)/float(max(levelCount,2u)-1u);
+#else
   float t1=0,t2=0,t3=0;
   [unroll]for(int ty=-2;ty<=2;++ty){
    [unroll]for(int tx=-2;tx<=2;++tx){
@@ -237,6 +259,7 @@ void main(uint3 id:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
   }
   const bool trimmed=levelCount>=6u;
   const float trimLevel=trimmed?(levelSum-t1-t2-t3)/float(levelCount-3u):(levelSum-levelTop)/float(max(levelCount,2u)-1u);
+#endif
   const float limitValue=limit?GI_RAY_CLAMP*trimLevel+GI_RAY_CLAMP_EPS:0;
 #elif defined(GI_RAY_CLAMP_MEDIAN)
   // Median neighbour level (lower median). Probe 31652: beside the green lamp,
