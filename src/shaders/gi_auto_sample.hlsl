@@ -6,6 +6,11 @@
 // Paired ten-ray baseline and four-ray candidate, both single-batch.
 // The caller must freeze one target resource for producer AND evaluator.
 float GIAutoAlpha(GIAutoTargets targets,GIAutoSelection selection) {
+#ifdef GI_UNGUIDED
+ // Diagnostic: Owned GI without guiding. Every ray takes the native producer
+ // sampling path (alpha 0, weight 1) in both raygen and Lighting.
+ return 0;
+#endif
  return ((selection.rayCount==10&&selection.fraction==.2f)||((selection.rayCount==4||selection.rayCount==2)&&selection.fraction==.25f))&&GIAutoUsable(targets,selection)?selection.fraction:0;
 }
 uint GIAutoSeed(uint2 pixel,uint frame,uint batch,uint ray) {
