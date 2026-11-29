@@ -220,7 +220,25 @@ void main(uint3 id:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
   }
   float3 clamped=0;
   const bool limit=levelCount>=3u;
-#ifdef GI_RAY_CLAMP_MEDIAN
+#if defined(GI_RAY_CLAMP_TRIM)
+  // Trimmed mean: drop the three brightest neighbours, average the rest.
+  // Median (probe 43968) crushed legitimately sparse light in dark areas and
+  // caused boiling; mean-minus-max let lamp-shade outliers through when a 5x5
+  // window held two or more outliers (~4% density). Three are rarely exceeded.
+  float t1=0,t2=0,t3=0;
+  [unroll]for(int ty=-2;ty<=2;++ty){
+   [unroll]for(int tx=-2;tx<=2;++tx){
+    const int qx=lx+tx,qy=ly+ty;
+    if((tx==0&&ty==0)||qx<0||qx>=8||qy<0||qy>=16)continue;
+    const float v=rayLevel[qy*8+qx];
+    if(v<0)continue;
+    if(v>t1){t3=t2;t2=t1;t1=v;}else if(v>t2){t3=t2;t2=v;}else if(v>t3){t3=v;}
+   }
+  }
+  const bool trimmed=levelCount>=6u;
+  const float trimLevel=trimmed?(levelSum-t1-t2-t3)/float(levelCount-3u):(levelSum-levelTop)/float(max(levelCount,2u)-1u);
+  const float limitValue=limit?GI_RAY_CLAMP*trimLevel+GI_RAY_CLAMP_EPS:0;
+#elif defined(GI_RAY_CLAMP_MEDIAN)
   // Median neighbour level (lower median). Probe 31652: beside the green lamp,
   // ~4% of pixels are outliers (green lamp-shade hits, red folder hits), so a
   // 5x5 window often holds two or more; dropping only the brightest neighbour
