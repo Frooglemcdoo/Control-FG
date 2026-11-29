@@ -17,6 +17,7 @@ on:
       - fix/r495-perf-4ray-half
       - fix/r495-perf-4ray-full
       - fix/r495-perf-4ray-probe
+      - fix/r495-perf-4ray-tmin
       - fix/r495-perf-4ray-unguided
       - work/rr-restored-r489
       - work/gi-motion-capture-r484
@@ -945,6 +946,7 @@ jobs:
           if ($env:GITHUB_REF_NAME -like 'fix/r495-perf-*') {
             $baselineFlags+='--ray-clamp'; $baselineFlags+='6'
             if ($env:GITHUB_REF_NAME -like '*-half') { $baselineFlags+='--half-res' }
+            if ($env:GITHUB_REF_NAME -like '*-tmin') { $baselineFlags+='--tmin'; $baselineFlags+='0.005' }
             if ($env:GITHUB_REF_NAME -like '*-unguided') { $baselineFlags+='--unguided' }
             Write-Host "R495_PERF flags=$baselineFlags"
           }
@@ -1430,7 +1432,7 @@ jobs:
         if: startsWith(github.ref_name, 'fix/r495-')
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.ref_name == 'fix/r495-motion-writer' && 'R495-bounded-capture-dll' || (github.ref_name == 'fix/r495-ray-clamp-k3' && 'R495-RayClamp-K3-dll' || github.ref_name == 'fix/r495-ray-clamp-k0' && 'R495-RayClamp-K0-dll' || github.ref_name == 'fix/r495-perf-half' && 'R495-Lean-2Ray-HalfRes-dll' || github.ref_name == 'fix/r495-perf-full' && 'R495-Lean-2Ray-FullRes-dll' || github.ref_name == 'fix/r495-perf-4ray-half' && 'R495-Lean-4Ray-HalfRes-dll' || github.ref_name == 'fix/r495-perf-4ray-full' && 'R495-Lean-4Ray-FullRes-dll' || github.ref_name == 'fix/r495-perf-4ray-probe' && 'R495-4Ray-K6-Probe-dll' || github.ref_name == 'fix/r495-perf-4ray-unguided' && 'R495-4Ray-Unguided-dll' || 'R495-RayClamp-K6-dll') }}
+          name: ${{ github.ref_name == 'fix/r495-motion-writer' && 'R495-bounded-capture-dll' || (github.ref_name == 'fix/r495-ray-clamp-k3' && 'R495-RayClamp-K3-dll' || github.ref_name == 'fix/r495-ray-clamp-k0' && 'R495-RayClamp-K0-dll' || github.ref_name == 'fix/r495-perf-half' && 'R495-Lean-2Ray-HalfRes-dll' || github.ref_name == 'fix/r495-perf-full' && 'R495-Lean-2Ray-FullRes-dll' || github.ref_name == 'fix/r495-perf-4ray-half' && 'R495-Lean-4Ray-HalfRes-dll' || github.ref_name == 'fix/r495-perf-4ray-full' && 'R495-Lean-4Ray-FullRes-dll' || github.ref_name == 'fix/r495-perf-4ray-probe' && 'R495-4Ray-K6-Probe-dll' || github.ref_name == 'fix/r495-perf-4ray-tmin' && 'R495-4Ray-K6-TMin-Probe-dll' || github.ref_name == 'fix/r495-perf-4ray-unguided' && 'R495-4Ray-Unguided-dll' || 'R495-RayClamp-K6-dll') }}
           path: build/dxgi.dll
           if-no-files-found: error
 
@@ -1715,6 +1717,7 @@ jobs:
           if ('${{ github.ref_name }}' -eq 'fix/r495-perf-4ray-half') { $name='ControlTOH-R495-Lean-4Ray-HalfRes-K6' }
           if ('${{ github.ref_name }}' -eq 'fix/r495-perf-4ray-full') { $name='ControlTOH-R495-Lean-4Ray-FullRes-K6' }
           if ('${{ github.ref_name }}' -eq 'fix/r495-perf-4ray-probe') { $name='ControlTOH-R495-4Ray-K6-Probe' }
+          if ('${{ github.ref_name }}' -eq 'fix/r495-perf-4ray-tmin') { $name='ControlTOH-R495-4Ray-K6-TMin-Probe' }
           if ('${{ github.ref_name }}' -eq 'fix/r495-perf-4ray-unguided') { $name='ControlTOH-R495-4Ray-Unguided-K6' }
           Copy-Item ControlTOH-R425.zip "$name.zip"
           (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content "$name.sha256" -Encoding ascii

@@ -40,6 +40,15 @@ void giAutoRaygen() {
   GIMotionProducerRay(pixel,rayIndex,draw.direction,draw.weight);
   if(packet!=0xffffffff)producerPackets.Store4(packet+16*(rayIndex+1),asuint(float4(draw.direction,draw.weight)));
   RayDesc ray;ray.Origin=receiver.origin;ray.Direction=draw.direction;ray.TMin=0;
+#ifdef GI_RAY_TMIN
+  // Self-intersection guard. Probe 108864: beside the green desk lamp, 97.5% of
+  // the brightest Owned GI outliers had their main ray hit within 5 cm of its
+  // origin (median 5.8 mm, min 0.4 mm) on the receiver's own surface family,
+  // re-adding the lamp's direct light as "bounce". Native GI does not show it.
+  // Minimum travel scales with linear depth for reconstruction precision.
+  {const float giDepth=abs(asfloat(receiver.r1.w));
+   ray.TMin=isfinite(giDepth)?clamp(GI_RAY_TMIN*giDepth,.02f,.08f):.02f;}
+#endif
   ray.TMax=asfloat(controls.x)*(.8f+.4f*draw.range);
   Payload payload;payload.slice=0x80000000u|rayIndex;
   // Mask zero executes the native miss shader. Evaluator gives this proposal
