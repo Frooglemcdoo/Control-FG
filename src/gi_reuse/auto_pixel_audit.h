@@ -61,7 +61,9 @@ inline GIAuditSummary GIAuditSummarize(const GIAutoPixelAudit* p,uint w,uint h){
    for(int dy=-2;dy<=2;++dy)for(int dx=-2;dx<=2;++dx){const auto& q=p[size_t(int(y)+dy)*w+size_t(int(x)+dx)];reds[rn++]=(q.flags&5)==5&&std::isfinite(q.weighted[c])?q.weighted[c]:0;}
    std::nth_element(reds.begin(),reds.begin()+12,reds.end());
    const float redRatio=rgb[c]/std::max(reds[12],1e-10f);
-   if(redRatio>2){++s.redOutliers;++s.channelOutliers[c];GIAuditExample e{i,rgb[c]-otherMax,redRatio,c};for(auto& top:s.redExamples)if(e.luminance>top.luminance)std::swap(e,top);}
+   if(redRatio>2){++s.redOutliers;++s.channelOutliers[c];GIAuditExample e{i,rgb[c]-otherMax,redRatio,c};
+    // Four slots per channel (R 0-3, G 4-7, B 8-11) so weaker green/blue outliers are traced too.
+    for(uint k=4*c;k<4*c+4;++k)if(e.luminance>s.redExamples[k].luminance)std::swap(e,s.redExamples[k]);}
   }
   if(l[i]<=.001f||ratio<=10)continue;
   ++s.spikes;if(p[i].weight<1)++s.downweightedSpikes;
