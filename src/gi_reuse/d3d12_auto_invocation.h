@@ -117,12 +117,13 @@ public:
    void* mapped=nullptr;const D3D12_RANGE range{0,SIZE_T(D3D12AutoPipelineBundle::kStatsBytes)};
    if(SUCCEEDED(b->statsReadback->Map(0,&range,&mapped))&&mapped){
     const auto* u=static_cast<const UINT*>(mapped);
-    unsigned frames=0,low=0;double sum[13]{};double minAccept=2,worstFrame=0;UINT worst[13]{};
+    unsigned frames=0,low=0;double sum[13]{};double flickCount=0,flickSum=0,flickG20=0,flickG50=0;unsigned flickFrames=0;double minAccept=2,worstFrame=0;UINT worst[13]{};
     for(UINT s=0;s<128;++s){
      const UINT* r=u+s*24;const UINT f=r[0];
      if(!f||f>b->statsFrame||b->statsFrame-f>=128)continue;
      UINT c[13]{};UINT64 total=0;for(int k=1;k<=9;++k){c[k]=r[k];total+=c[k];}
      c[10]=r[13];total+=c[10];c[11]=r[12];c[12]=r[14];
+     if(r[15]){++flickFrames;flickCount+=r[15];flickSum+=double(r[16])/256.0/double(r[15]);flickG20+=double(r[17])/double(r[15]);flickG50+=double(r[18])/double(r[15]);}
      if(!total)continue;++frames;
      for(int k=1;k<=12;++k)sum[k]+=double(c[k])/double(total);
      const double accept=double(c[8]+c[9])/double(total);
@@ -133,6 +134,9 @@ public:
      frames,b->shadeCount,b->frameGaps,(sum[8]+sum[9])/frames,minAccept,low,sum[1]/frames,sum[2]/frames,sum[3]/frames,sum[4]/frames,sum[5]/frames,sum[6]/frames,sum[7]/frames,sum[8]/frames,sum[9]/frames,sum[10]/frames,sum[11]/frames,sum[12]/frames);
     if(frames)Log("GI_RESTIR worst frame=%.0f no_current=%u invalid=%u offscreen=%u stamp=%u depth=%u empty=%u target_zero=%u merged=%u chosen=%u no_projection=%u legacy_agree=%u boiled=%u",
      worstFrame,worst[1],worst[2],worst[3],worst[4],worst[5],worst[6],worst[7],worst[8],worst[9],worst[10],worst[11],worst[12]);
+    if(flickFrames)Log("GI_RESTIR flicker mode=%s frames=%u compared=%.3f mean_change=%.4f over20=%.4f over50=%.4f",
+     !gi_auto_capture::restir.load()?"off":(gi_auto_capture::restirPickOnly.load()?"one_candidate":"all_candidates"),
+     flickFrames,flickCount/double(flickFrames)/double(width*height),flickSum/flickFrames,flickG20/flickFrames,flickG50/flickFrames);
     const D3D12_RANGE none{};b->statsReadback->Unmap(0,&none);
    }
   }
@@ -168,7 +172,7 @@ public:
 #ifdef CONTROL_GI_RESTIR_SPATIAL
     // Temporal reservoirs (this frame's slot) complete before neighbours read them.
     D3D12_RESOURCE_BARRIER all2{};all2.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;all2.UAV.pResource=nullptr;list->ResourceBarrier(1,&all2);
-    if(!pipelines->spatial.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,reservoirs)){
+    if(!pipelines->spatial.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,gi_auto_capture::restirPickOnly.load(),reservoirs)){
      static std::atomic<bool> told{false};if(!told.exchange(true))Log("GI_RESTIR spatial_record_failed=1");
     }
 #endif

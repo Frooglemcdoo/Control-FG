@@ -40,6 +40,40 @@ float GIRestirTargetAt(float3 Lo,float3 position,float3 origin,float3 normal){
  return GIRestirLum(Lo)*max(dot(normal,v*rsqrt(d2)),0)*kInvPi;
 }
 
+
+// R501 flicker metric. Compares this pixel's GI luminance (before albedo and
+// RR) with the same surface last frame, found with the stored projection and
+// last frame's reservoir depth. Per frame: surfaces compared, sum of relative
+// change, and how many changed by more than 20% / 50%. Logged by the CPU.
+void GIRestirFlicker(uint2 pixel,uint frame,float3 world,float depth,float L){
+ if(!isfinite(L)||L<0)L=0;
+ GIRestirStoreLum(trainingWidth,trainingHeight,frame&1u,pixel,L);
+ bool valid=false;float r=0;
+ float4x4 m;
+ if(GIRestirLoadProjection(frame-1u,trainingWidth,trainingHeight,m)){
+  const float4 c=mul(float4(world,1),m);
+  if(c.w>0&&isfinite(c.w)){
+   const float2 ndc=c.xy/c.w;
+   const int2 q=int2(floor(float2((ndc.x+1)*.5f,(1-ndc.y)*.5f)/asfloat(giCB0[1].zw)));
+   if(all(q>=0)&&q.x<int(trainingWidth)&&q.y<int(trainingHeight)){
+    const GIRestirSample p=GIRestirUnpack(giRestir[GIRestirIndex(uint2(q),(frame&1u)^1u,trainingWidth,trainingHeight)]);
+    if(p.stamp==GIRestirStamp(frame-1u)&&abs(p.depth-depth)<=.02f*max(depth,1e-3f)){
+     const float Lp=GIRestirLoadLum(trainingWidth,trainingHeight,(frame&1u)^1u,uint2(q));
+     const float sum=L+Lp;
+     if(isfinite(Lp)&&Lp>=0&&sum>1e-6f){valid=true;r=min(2.0f*abs(L-Lp)/sum,2.0f);}
+    }
+   }
+  }
+ }
+ const uint index=2u*trainingWidth*trainingHeight+(frame&127u)*2u+1u;
+ const uint n=WaveActiveCountBits(valid);
+ const uint s=WaveActiveSum(valid?uint(r*256.0f+.5f):0u);
+ const uint g20=WaveActiveCountBits(valid&&r>.2f),g50=WaveActiveCountBits(valid&&r>.5f);
+ if(WaveIsFirstLane()&&n){
+  InterlockedAdd(giRestir[index].a.w,n);InterlockedAdd(giRestir[index].b.x,s);
+  InterlockedAdd(giRestir[index].b.y,g20);InterlockedAdd(giRestir[index].b.z,g50);
+ }
+}
 [numthreads(8,16,1)]
 void main(uint3 id:SV_DispatchThreadID) {
  if(any(id.xy>=uint2(trainingWidth,trainingHeight)))return;
@@ -102,17 +136,18 @@ void main(uint3 id:SV_DispatchThreadID) {
 
  const float W=pickTarget>0&&wSum>0&&M>0?wSum/(float(M)*pickTarget):0;
  float3 hitPart=0;
-#ifndef GI_RESTIR_PICK_ONLY
- if(M>0&&all(isfinite(colourSum)))hitPart=colourSum/float(M);
-#else
- if(W>0&&isfinite(W)){
-  const float3 v=pick.position-o;
-  hitPart=pick.Lo*max(dot(n,normalize(v)),0)*kInvPi*W;
- }
-#endif
+// R501: runtime A/B (Alt+PageUp cycle): bit 25 of the step constant selects
+ // R499 shading (one picked candidate) instead of all candidates.
+ if(trainingStepPacked&33554432u){
+  if(W>0&&isfinite(W)){
+   const float3 v=pick.position-o;
+   hitPart=pick.Lo*max(dot(n,normalize(v)),0)*kInvPi*W;
+  }
+ }else if(M>0&&all(isfinite(colourSum)))hitPart=colourSum/float(M);
  const float4 fade=asfloat(giCB1[17]);const float nearEdge=fade.x-fade.y;
  const float width=(fade.y+fade.x)-nearEdge;const float tt=saturate((depth-nearEdge)*rcp(width));
  const float scale=mad(tt*tt*(3-2*tt),fade.w-fade.z,fade.z);
  const float3 result=throughput*scale*(hitPart+cur.miss);
  if(all(isfinite(result))&&all(result>=0))g_rwtDiffuseGIColorTarget[id.xy]=float4(result,1);
+ GIRestirFlicker(id.xy,frame,source.world,depth,GIRestirLum(hitPart+cur.miss));
 }

@@ -33,6 +33,8 @@ public:
  // R497 stats: 128-frame ring of two records after the two reservoir slots,
  // then (R498) two previous-projection slots of two records each.
  static constexpr UINT64 kStatsBytes=264*48;
+ // R501 flicker metric: GI luminance, two slots, 12 floats per 48-byte record.
+ static constexpr UINT64 LumBytes(UINT w,UINT h){return ((2ull*w*h+11ull)/12ull)*48ull;}
  Microsoft::WRL::ComPtr<ID3D12Resource> statsReadback;
  bool statsPending=false;UINT statsFrame=0,lastShadeFrame=0;UINT64 shadeCount=0,frameGaps=0;
  // Returns the GPU address, creating or resizing the buffer if needed. Old
@@ -42,7 +44,7 @@ public:
   if(reservoirs&&reservoirWidth==width&&reservoirHeight==height)return reservoirs->GetGPUVirtualAddress();
   if(!device||!width||!height)return 0;
   D3D12_HEAP_PROPERTIES hp{};hp.Type=D3D12_HEAP_TYPE_DEFAULT;hp.CreationNodeMask=hp.VisibleNodeMask=1;
-  D3D12_RESOURCE_DESC rd{};rd.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;rd.Width=2ull*width*height*kReservoirStride+kStatsBytes;rd.Height=1;
+  D3D12_RESOURCE_DESC rd{};rd.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;rd.Width=2ull*width*height*kReservoirStride+kStatsBytes+LumBytes(width,height);rd.Height=1;
   rd.DepthOrArraySize=rd.MipLevels=1;rd.SampleDesc.Count=1;rd.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;rd.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
   Microsoft::WRL::ComPtr<ID3D12Resource> fresh;
   if(FAILED(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&rd,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,nullptr,IID_PPV_ARGS(&fresh)))||!fresh)return 0;

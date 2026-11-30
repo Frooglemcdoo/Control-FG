@@ -102,4 +102,23 @@ bool GIRestirLoadProjection(uint frame,uint width,uint height,out float4x4 m){
  m=float4x4(asfloat(r0.a),asfloat(r0.b),asfloat(r0.c),asfloat(r1.a));
  return r1.b.x==GIRestirStamp(frame);
 }
+// R501 flicker metric: GI luminance per pixel, two frame slots, packed 12 per
+// record after the projection slots (records 264.. after the reservoirs).
+uint GIRestirLumRecord(uint width,uint height,uint slot,uint2 pixel,out uint lane){
+ const uint i=slot*width*height+pixel.y*width+pixel.x;lane=i%12u;
+ return 2u*width*height+264u+i/12u;
+}
+void GIRestirStoreLum(uint width,uint height,uint slot,uint2 pixel,float value){
+ uint lane;const uint r=GIRestirLumRecord(width,height,slot,pixel,lane);const uint v=asuint(value);
+ switch(lane){
+  case 0u:giRestir[r].a.x=v;break;case 1u:giRestir[r].a.y=v;break;case 2u:giRestir[r].a.z=v;break;case 3u:giRestir[r].a.w=v;break;
+  case 4u:giRestir[r].b.x=v;break;case 5u:giRestir[r].b.y=v;break;case 6u:giRestir[r].b.z=v;break;case 7u:giRestir[r].b.w=v;break;
+  case 8u:giRestir[r].c.x=v;break;case 9u:giRestir[r].c.y=v;break;case 10u:giRestir[r].c.z=v;break;default:giRestir[r].c.w=v;break;
+ }
+}
+float GIRestirLoadLum(uint width,uint height,uint slot,uint2 pixel){
+ uint lane;const GIRestirRecord r=giRestir[GIRestirLumRecord(width,height,slot,pixel,lane)];
+ const uint v[12]={r.a.x,r.a.y,r.a.z,r.a.w,r.b.x,r.b.y,r.b.z,r.b.w,r.c.x,r.c.y,r.c.z,r.c.w};
+ return asfloat(v[lane]);
+}
 #endif
