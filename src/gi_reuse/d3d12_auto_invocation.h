@@ -117,21 +117,22 @@ public:
    void* mapped=nullptr;const D3D12_RANGE range{0,SIZE_T(D3D12AutoPipelineBundle::kStatsBytes)};
    if(SUCCEEDED(b->statsReadback->Map(0,&range,&mapped))&&mapped){
     const auto* u=static_cast<const UINT*>(mapped);
-    unsigned frames=0,low=0;double sum[10]{};double minAccept=2,worstFrame=0;UINT worst[10]{};
+    unsigned frames=0,low=0;double sum[12]{};double minAccept=2,worstFrame=0;UINT worst[12]{};
     for(UINT s=0;s<128;++s){
      const UINT* r=u+s*24;const UINT f=r[0];
      if(!f||f>b->statsFrame||b->statsFrame-f>=128)continue;
-     UINT c[10]{};UINT64 total=0;for(int k=1;k<=9;++k){c[k]=r[k];total+=c[k];}
+     UINT c[12]{};UINT64 total=0;for(int k=1;k<=9;++k){c[k]=r[k];total+=c[k];}
+     c[10]=r[13];total+=c[10];c[11]=r[12];
      if(!total)continue;++frames;
-     for(int k=1;k<=9;++k)sum[k]+=double(c[k])/double(total);
+     for(int k=1;k<=11;++k)sum[k]+=double(c[k])/double(total);
      const double accept=double(c[8]+c[9])/double(total);
      if(accept<.5)++low;
-     if(accept<minAccept){minAccept=accept;worstFrame=f;for(int k=1;k<=9;++k)worst[k]=c[k];}
+     if(accept<minAccept){minAccept=accept;worstFrame=f;for(int k=1;k<=11;++k)worst[k]=c[k];}
     }
-    if(frames)Log("GI_RESTIR stats frames=%u shaded=%llu frame_gaps=%llu accept_avg=%.4f accept_min=%.4f frames_below_half=%u no_current=%.4f invalid=%.4f offscreen=%.4f stamp=%.4f depth=%.4f empty=%.4f target_zero=%.4f merged=%.4f chosen=%.4f",
-     frames,b->shadeCount,b->frameGaps,(sum[8]+sum[9])/frames,minAccept,low,sum[1]/frames,sum[2]/frames,sum[3]/frames,sum[4]/frames,sum[5]/frames,sum[6]/frames,sum[7]/frames,sum[8]/frames,sum[9]/frames);
-    if(frames)Log("GI_RESTIR worst frame=%.0f no_current=%u invalid=%u offscreen=%u stamp=%u depth=%u empty=%u target_zero=%u merged=%u chosen=%u",
-     worstFrame,worst[1],worst[2],worst[3],worst[4],worst[5],worst[6],worst[7],worst[8],worst[9]);
+    if(frames)Log("GI_RESTIR stats frames=%u shaded=%llu frame_gaps=%llu accept_avg=%.4f accept_min=%.4f frames_below_half=%u no_current=%.4f invalid=%.4f offscreen=%.4f stamp=%.4f depth=%.4f empty=%.4f target_zero=%.4f merged=%.4f chosen=%.4f no_projection=%.4f legacy_agree=%.4f",
+     frames,b->shadeCount,b->frameGaps,(sum[8]+sum[9])/frames,minAccept,low,sum[1]/frames,sum[2]/frames,sum[3]/frames,sum[4]/frames,sum[5]/frames,sum[6]/frames,sum[7]/frames,sum[8]/frames,sum[9]/frames,sum[10]/frames,sum[11]/frames);
+    if(frames)Log("GI_RESTIR worst frame=%.0f no_current=%u invalid=%u offscreen=%u stamp=%u depth=%u empty=%u target_zero=%u merged=%u chosen=%u no_projection=%u legacy_agree=%u",
+     worstFrame,worst[1],worst[2],worst[3],worst[4],worst[5],worst[6],worst[7],worst[8],worst[9],worst[10],worst[11]);
     const D3D12_RANGE none{};b->statsReadback->Unmap(0,&none);
    }
   }

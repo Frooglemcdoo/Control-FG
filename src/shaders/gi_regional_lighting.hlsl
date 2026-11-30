@@ -218,6 +218,7 @@ void GIRestirClearStats(uint3 id){
  const uint index=2u*trainingWidth*trainingHeight+(selection.sampleFrame&127u)*2u;
  GIRestirRecord z;z.a=uint4(selection.sampleFrame,0,0,0);z.b=0;z.c=0;
  giRestir[index]=z;z.a.x=0;giRestir[index+1u]=z;
+ GIRestirStoreProjection(giCB0,selection.sampleFrame,trainingWidth,trainingHeight);
 }
 #endif
 [numthreads(8,16,1)]

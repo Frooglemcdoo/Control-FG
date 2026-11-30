@@ -30,8 +30,9 @@ public:
  std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> retiredReservoirs;
  UINT reservoirWidth=0,reservoirHeight=0;
  static constexpr UINT64 kReservoirStride=48;
- // R497 stats: 128-frame ring of two records after the two reservoir slots.
- static constexpr UINT64 kStatsBytes=256*48;
+ // R497 stats: 128-frame ring of two records after the two reservoir slots,
+ // then (R498) two previous-projection slots of two records each.
+ static constexpr UINT64 kStatsBytes=264*48;
  Microsoft::WRL::ComPtr<ID3D12Resource> statsReadback;
  bool statsPending=false;UINT statsFrame=0,lastShadeFrame=0;UINT64 shadeCount=0,frameGaps=0;
  // Returns the GPU address, creating or resizing the buffer if needed. Old
