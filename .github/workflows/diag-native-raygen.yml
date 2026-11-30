@@ -31,7 +31,9 @@ jobs:
               while($start -gt 0 -and $lines[$start-1] -notmatch '^define '){$start--}
               $start=[Math]::Max(0,$start-1)
               Write-Host "===== BODY ====="
-              for($k=$start;$k -lt $i;$k++){ Write-Host ("L "+$lines[$k]) }
+              $end=$i
+              while($end -lt $lines.Count -and $lines[$end] -ne '}'){$end++}
+              for($k=$start;$k -le $end;$k++){ Write-Host ("L "+$lines[$k]) }
               Write-Host "===== ENTRY ====="
               $e=($lines | Select-String -Pattern '^define void @' | Select-Object -First 1).LineNumber
               for($k=$e-1;$k -lt [Math]::Min($e+120,$lines.Count);$k++){ Write-Host ("E "+$lines[$k]) }
