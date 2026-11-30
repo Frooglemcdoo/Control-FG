@@ -1,0 +1,31 @@
+name: diag-native-raygen
+on:
+  push:
+    branches: [diag/native-raygen]
+jobs:
+  dump:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dump native GI ray shaders
+        shell: pwsh
+        run: |
+          $dxc=$null
+          foreach($root in @("${env:ProgramFiles(x86)}\Windows Kits\10\bin","$env:ProgramFiles\Microsoft Visual Studio")){
+            if(-not (Test-Path $root)){continue}
+            $candidate=Get-ChildItem -LiteralPath $root -Filter dxc.exe -File -Recurse -ErrorAction SilentlyContinue | Where-Object {$_.FullName -match 'x64'} | Select-Object -First 1
+            if($candidate){$dxc=$candidate.FullName;break}
+          }
+          if(-not $dxc){throw 'dxc not found'}
+          New-Item -ItemType Directory -Force out | Out-Null
+          foreach($v in 0,1){
+            $b=[Convert]::FromBase64String((Get-Content -Raw "research/gi-sequence-r264/gi-ray-$v.dxbc.b64"))
+            [IO.File]::WriteAllBytes("out/gi-ray-$v.dxbc",$b)
+            & $dxc -dumpbin "out/gi-ray-$v.dxbc" | Out-File -Encoding utf8 "out/gi-ray-$v.ll"
+            Write-Host "===== variant $v traceRay ====="
+            Select-String -Path "out/gi-ray-$v.ll" -Pattern 'traceRay' | ForEach-Object { $_.Line }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-gi-ray-dump
+          path: out/*.ll
