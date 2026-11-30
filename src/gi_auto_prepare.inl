@@ -24,6 +24,14 @@ inline void Observe(ID3D12Device* device,const D3D12_COMPUTE_PIPELINE_STATE_DESC
   hr=bundle->evaluator.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kLighting,sizeof(gi_auto_shader::kLighting)});
   const std::array<D3D12_SHADER_BYTECODE,4> code={{{gi_auto_shader::kClear,sizeof(gi_auto_shader::kClear)},{gi_auto_shader::kClaim,sizeof(gi_auto_shader::kClaim)},{gi_auto_shader::kAccumulate,sizeof(gi_auto_shader::kAccumulate)},{gi_auto_shader::kFreeze,sizeof(gi_auto_shader::kFreeze)}}};
   if(SUCCEEDED(hr))hr=bundle->builder.Initialize(device,code);
+#ifdef CONTROL_GI_RESTIR
+  if(SUCCEEDED(hr)){
+   HRESULT rh=bundle->restirLighting.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kRestirLighting,sizeof(gi_auto_shader::kRestirLighting)},true);
+   if(SUCCEEDED(rh))rh=bundle->spatial.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kSpatial,sizeof(gi_auto_shader::kSpatial)},true);
+   bundle->restirReady=SUCCEEDED(rh);
+   Log("GI_RESTIR_R507 ready=%u hr=0x%08lX",unsigned(bundle->restirReady),static_cast<unsigned long>(rh));
+  }
+#endif
   if(SUCCEEDED(hr)){bundle->nativeRoot=desc->pRootSignature;Microsoft::WRL::ComPtr<ID3D12Object> object;hr=native->QueryInterface(IID_PPV_ARGS(&object));
    if(SUCCEEDED(hr))hr=object->SetPrivateDataInterface(key,bundle.Get());}
   if(SUCCEEDED(hr)){std::lock_guard<std::mutex> lock(mutex);latest=bundle;gi_auto_dispatch::rootReady=&RootReady;}

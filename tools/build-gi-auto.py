@@ -2,14 +2,18 @@
 import argparse,hashlib,json,subprocess,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-p=argparse.ArgumentParser();p.add_argument('--dxc',required=True);p.add_argument('--output',default='build');p.add_argument('--assembler');a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--dxc',required=True);p.add_argument('--output',default='build');p.add_argument('--assembler');p.add_argument('--unguided',action='store_true');p.add_argument('--restir',action='store_true');a=p.parse_args()
 out=Path(a.output).resolve();out.mkdir(parents=True,exist_ok=True)
 (out/'gi_auto_secondary.generated.hlsl').write_text((ROOT/'src/shaders/gi_evaluator_secondary.generated.hlsl').read_text())
 lighting=out/'gi-auto-lighting.hlsl';lighting.write_text((ROOT/'src/shaders/gi_auto_lighting.hlsl').read_text().replace('"gi_evaluator_secondary.generated.hlsl"','"gi_auto_secondary.generated.hlsl"'))
 stages=[('Raygen',ROOT/'src/shaders/gi_auto_raygen.hlsl','lib_6_3',None),('Lighting',lighting,'cs_6_0','main')]+[(n,ROOT/'src/shaders/gi_auto_target_build.hlsl','cs_6_0',n) for n in ['Clear','Claim','Accumulate','Freeze']]
+if a.restir:
+ # R507: ReSTIR lighting (same source, writes reservoirs) and the spatial pass.
+ spatial=out/'gi-restir-spatial.hlsl';spatial.write_text((ROOT/'src/shaders/gi_restir_spatial.hlsl').read_text().replace('"gi_evaluator_secondary.generated.hlsl"','"gi_auto_secondary.generated.hlsl"'))
+ stages+=[('RestirLighting',lighting,'cs_6_0','main'),('Spatial',spatial,'cs_6_0','main')]
 arrays=[];manifest={}
 for name,source,target,entry in stages:
- binary=out/('gi-auto-'+name.lower()+'.dxil');command=[a.dxc,'-T',target,'-HV','2018','-O3','-WX','-I',str(ROOT/'src/shaders'),str(source),'-Fo',str(binary)]
+ binary=out/('gi-auto-'+name.lower()+'.dxil');command=[a.dxc,'-T',target,'-HV','2018','-O3','-WX','-I',str(ROOT/'src/shaders')]+(['-D','GI_UNGUIDED=1'] if a.unguided else [])+(['-D','GI_RESTIR=1','-D','GI_RESTIR_LEAN=1'] if name in ('RestirLighting','Spatial') else [])+[str(source),'-Fo',str(binary)]
  if entry:command+=['-E',entry]
  subprocess.run(command,check=True)
  if name=='Lighting' and a.assembler:

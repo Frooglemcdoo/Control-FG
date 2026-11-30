@@ -7,6 +7,15 @@
 #include "gi_auto_pixel_audit.hlsl"
 StructuredBuffer<GIAutoTargets> targets : register(t0,space19);
 cbuffer Selection : register(b0,space19) {GIAutoSelection selection;}
+#ifdef GI_RESTIR
+// R507: initial ReSTIR reservoir from this frame's 4 rays (streaming RIS),
+// read by the spatial pass. The GI target still gets the plain average here.
+#include "gi_restir_common.hlsl"
+static float3 gRsLo[4],gRsPos[4],gRsN[4];
+static float2 gRsUV[4];
+static float gRsW[4];
+static uint gRsMat[4];
+#endif
 [numthreads(8,16,1)]
 void main(uint3 id:SV_DispatchThreadID) {
  if(any(id.xy>=uint2(trainingWidth,trainingHeight)))return;
@@ -58,7 +67,47 @@ void main(uint3 id:SV_DispatchThreadID) {
    }
   }
   weightedSum+=rgb*draw.weight;
+#ifdef GI_RESTIR
+  if(slice<4u){
+   gRsLo[slice]=asfloat(receiver.r15.xyz);gRsW[slice]=draw.weight;gRsMat[slice]=hit.material;
+   if(hit.material<65534u){
+    gRsPos[slice]=GIFrozenTransform(float4(asfloat(hit.positionUV.xyz),1),6,giCB0).xyz;
+    const float3 hn=GIFrozenTransform(float4(asfloat(hit.normalUV.xyz),0),6,giCB0).xyz;
+    gRsN[slice]=dot(hn,hn)>1e-20f?normalize(hn):float3(0,0,1);
+    gRsUV[slice]=float2(asfloat(hit.normalUV.w),asfloat(hit.positionUV.w));
+   }else{gRsPos[slice]=0;gRsN[slice]=float3(0,0,1);gRsUV[slice]=0;}
+  }
+#endif
  }
+#ifdef GI_RESTIR
+ if(selection.rayCount==4u){
+  // Target p = lum(Lo)*cos/pi; source pdf = (cos/pi)/weight, so each
+  // candidate's RIS weight is lum(Lo)*weight.
+  const float3 n=normalize(source.normal);
+  uint rng=GIRestirHash(id.x*73856093u^id.y*19349663u^selection.sampleFrame*83492791u);
+  float wSum=0;uint pick=4u;float3 miss=0;
+  [unroll]for(uint r=0;r<4u;++r){
+   const float3 Lo=gRsLo[r];
+   if(gRsMat[r]>=65534u){miss+=Lo*gRsW[r];continue;}
+   const float3 v=gRsPos[r]-source.origin;const float d2=dot(v,v);
+   const float cosR=d2>1e-12f?dot(n,v*rsqrt(d2)):0;
+   const float w=cosR>0?GIRestirLum(Lo)*gRsW[r]:0;
+   if(!(w>0)||!isfinite(w))continue;
+   wSum+=w;if(GIRestirRandom(rng)*wSum<w)pick=r;
+  }
+  GIRestirSample rs=(GIRestirSample)0;
+  rs.stamp=GIRestirStamp(selection.sampleFrame);rs.M=4u;rs.depth=depth;rs.miss=miss*.25f;
+  rs.material=65535u;rs.normal=float3(0,0,1);rs.clampFactor=1;
+  if(pick<4u){
+   const float3 Lo=gRsLo[pick];const float3 v=gRsPos[pick]-source.origin;
+   const float target=GIRestirLum(Lo)*max(dot(n,normalize(v)),0)*(1.0f/3.14159265f);
+   rs.material=gRsMat[pick];rs.position=gRsPos[pick];rs.normal=gRsN[pick];rs.uv=gRsUV[pick];rs.Lo=Lo;
+   rs.W=target>0?wSum/(4.0f*target):0;
+  }
+  if(!all(isfinite(rs.miss))||any(rs.miss<0))rs.miss=0;
+  giRestir[GIRestirIndex(id.xy,0u,trainingWidth,trainingHeight)]=GIRestirPack(rs);
+ }
+#endif
  if(trainingIndex!=0xffffffff)autoTraining[trainingIndex]=bestTraining;
  float3 radiance=weightedSum/float(selection.rayCount);
  // Never replace a weighted result with an unweighted guided average.

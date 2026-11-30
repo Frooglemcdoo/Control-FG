@@ -75,6 +75,26 @@ public:
    reset.Transition={training.Get(),D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS};list->ResourceBarrier(1,&reset);
   }
   timing.Mark(list,2);
+#ifdef CONTROL_GI_RESTIR
+  // R507: unguided 4-ray lighting writes one reservoir per pixel, then the
+  // spatial pass shades each pixel from its own and 5 neighbours' reservoirs.
+  bool restirDone=false;
+  if(pipelines->restirReady&&target.Selection().rayCount==4&&pixelBytes==0){
+   bool created=false;const auto reservoirs=pipelines->Reservoirs(ownerDevice.Get(),width,height,&created);
+   (void)created;
+   if(reservoirs){
+    D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;b.UAV.pResource=nullptr;
+    list->ResourceBarrier(1,&b);
+    if(!pipelines->restirLighting.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,reservoirs))return false;
+    list->ResourceBarrier(1,&b);
+    // If the spatial pass can't record, the plain lighting result already in
+    // the GI target stays.
+    (void)pipelines->spatial.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,reservoirs);
+    restirDone=true;
+   }
+  }
+  if(!restirDone)
+#endif
   if(!pipelines->evaluator.Record(list,bindings,target,training.Get(),width,height,step,capacity,pixelBytes!=0,roiX,roiY))return false;
   timing.Mark(list,3);
   D3D12_RESOURCE_BARRIER barrier{};barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;

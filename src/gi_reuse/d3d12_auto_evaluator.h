@@ -14,9 +14,10 @@ class D3D12AutoEvaluator {
  UINT first_=0;
  std::vector<D3D12_ROOT_PARAMETER_TYPE> kinds_;
  std::vector<UINT> constants_;
+ bool reservoir_=false;
 public:
  HRESULT Initialize(ID3D12Device* device,ID3D12RootSignature* native,
-                    const void* bytes,SIZE_T size,D3D12_SHADER_BYTECODE shader) {
+                    const void* bytes,SIZE_T size,D3D12_SHADER_BYTECODE shader,bool reservoir=false) {
   if(root_||!device||!native||!bytes||!size||!shader.pShaderBytecode||!shader.BytecodeLength)return E_INVALIDARG;
   Microsoft::WRL::ComPtr<ID3D12VersionedRootSignatureDeserializer> decoded;
   auto hr=D3D12CreateVersionedRootSignatureDeserializer(bytes,size,IID_PPV_ARGS(&decoded));if(FAILED(hr))return hr;
@@ -27,7 +28,7 @@ public:
   if(rd.Flags&D3D12_ROOT_SIGNATURE_FLAG_LOCAL_ROOT_SIGNATURE)return E_INVALIDARG;
   // Reject collisions with the appended private register space, including
   // descriptor ranges and static samplers. No silent register remapping.
-  UINT cost=13;
+  UINT cost=13+(reservoir?2u:0u);
   std::vector<D3D12_ROOT_PARAMETER> parameters(rd.pParameters,rd.pParameters+rd.NumParameters);
   std::vector<D3D12_ROOT_PARAMETER_TYPE> kinds;std::vector<UINT> constants;
   for(const auto& p:parameters){
@@ -45,12 +46,14 @@ public:
   if(cost>64)return E_INVALIDARG;
   for(UINT i=0;i<rd.NumStaticSamplers;++i)if(rd.pStaticSamplers[i].RegisterSpace==19)return E_INVALIDARG;
   const UINT first=rd.NumParameters;
-  parameters.resize(first+4);
+  parameters.resize(first+4+(reservoir?1u:0u));
   const auto binding=D3D12AutoTargetBinding::Parameters();
   parameters[first]=binding[0];parameters[first+1]=binding[1];
   parameters[first+2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV;parameters[first+2].Descriptor={0,19};
   parameters[first+3].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;parameters[first+3].Constants={1,19,4};
-  rd.NumParameters=first+4;rd.pParameters=parameters.data();
+  // ReSTIR reservoir buffer, u1 space19.
+  if(reservoir){parameters[first+4].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV;parameters[first+4].Descriptor={1,19};}
+  rd.NumParameters=first+4+(reservoir?1u:0u);rd.pParameters=parameters.data();
   Microsoft::WRL::ComPtr<ID3DBlob> blob,error;
   hr=D3D12SerializeRootSignature(&rd,D3D_ROOT_SIGNATURE_VERSION_1,&blob,&error);if(FAILED(hr))return hr;
   Microsoft::WRL::ComPtr<ID3D12RootSignature> root;Microsoft::WRL::ComPtr<ID3D12PipelineState> pipeline;
@@ -58,7 +61,7 @@ public:
   D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};pd.pRootSignature=root.Get();pd.CS=shader;
   hr=device->CreateComputePipelineState(&pd,IID_PPV_ARGS(&pipeline));if(FAILED(hr))return hr;
   native_=native;root_=std::move(root);pipeline_=std::move(pipeline);first_=first;
-  kinds_=std::move(kinds);constants_=std::move(constants);return S_OK;
+  kinds_=std::move(kinds);constants_=std::move(constants);reservoir_=reservoir;return S_OK;
  }
  // Require all non-constant native parameters, plus every declared constant.
  // A generally healthy tracker is not evidence that every required slot exists.
@@ -94,7 +97,8 @@ public:
  // mutes hook observers. No allocations, heap switch, readback or wait here.
  bool Record(ID3D12GraphicsCommandList4* list,const ComputeBindingSnapshot& bindings,
              const D3D12AutoTargetBinding& target,ID3D12Resource* training,
-             UINT width,UINT height,UINT step,UINT capacity,bool pixels=false,UINT roiX=0,UINT roiY=0)const noexcept {
+             UINT width,UINT height,UINT step,UINT capacity,bool pixels=false,UINT roiX=0,UINT roiY=0,D3D12_GPU_VIRTUAL_ADDRESS reservoirs=0)const noexcept {
+  if(reservoir_&&(!reservoirs||reservoirs%8))return false;
   if((pixels&&(roiX>width-GIAuditWidth(width)||roiY>height-GIAuditHeight(height)))||!list||!Accept(bindings)||!target.Resource()||!training||!width||!height||
      width>16384||height>16384||step<8||step>256||!capacity||capacity>65535||
      UINT64((width+step-1)/step)*((height+step-1)/step)!=capacity||
@@ -122,6 +126,7 @@ public:
   list->SetComputeRootUnorderedAccessView(first_+2,training->GetGPUVirtualAddress());
   const UINT control[]={width,height,GIAuditStepControl(step,roiX),GIAuditCapacityControl(capacity,roiY,pixels)};
   list->SetComputeRoot32BitConstants(first_+3,4,control,0);
+  if(reservoir_)list->SetComputeRootUnorderedAccessView(first_+4,reservoirs);
   list->Dispatch((width+7)/8,(height+15)/16,1);
   return bindings.Restore(list);
  }
