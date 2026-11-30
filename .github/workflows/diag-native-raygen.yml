@@ -27,7 +27,9 @@ jobs:
             if($v -eq 0){
               $lines=Get-Content "out/gi-ray-$v.ll"
               $i=($lines | Select-String -Pattern 'call void @dx.op.traceRay' | Select-Object -First 1).LineNumber
-              $start=[Math]::Max(0,$i-260)
+              $start=$i
+              while($start -gt 0 -and $lines[$start-1] -notmatch '^define '){$start--}
+              $start=[Math]::Max(0,$start-1)
               Write-Host "===== BODY ====="
               for($k=$start;$k -lt $i;$k++){ Write-Host ("L "+$lines[$k]) }
               Write-Host "===== ENTRY ====="
