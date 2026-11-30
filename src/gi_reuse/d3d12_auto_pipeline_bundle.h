@@ -23,7 +23,7 @@ public:
 #ifdef CONTROL_GI_RESTIR
  // R497 ReSTIR GI: Lighting variant writing the initial reservoir, the temporal
  // pass, and the persistent reservoir buffer (two frame slots, 48 bytes/pixel).
- D3D12AutoEvaluator restirLighting,temporal;
+ D3D12AutoEvaluator restirLighting,temporal,spatial;
  bool restirReady=false;
  std::mutex reservoirMutex;
  Microsoft::WRL::ComPtr<ID3D12Resource> reservoirs;

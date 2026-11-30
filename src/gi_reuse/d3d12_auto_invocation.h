@@ -117,22 +117,22 @@ public:
    void* mapped=nullptr;const D3D12_RANGE range{0,SIZE_T(D3D12AutoPipelineBundle::kStatsBytes)};
    if(SUCCEEDED(b->statsReadback->Map(0,&range,&mapped))&&mapped){
     const auto* u=static_cast<const UINT*>(mapped);
-    unsigned frames=0,low=0;double sum[12]{};double minAccept=2,worstFrame=0;UINT worst[12]{};
+    unsigned frames=0,low=0;double sum[13]{};double minAccept=2,worstFrame=0;UINT worst[13]{};
     for(UINT s=0;s<128;++s){
      const UINT* r=u+s*24;const UINT f=r[0];
      if(!f||f>b->statsFrame||b->statsFrame-f>=128)continue;
-     UINT c[12]{};UINT64 total=0;for(int k=1;k<=9;++k){c[k]=r[k];total+=c[k];}
-     c[10]=r[13];total+=c[10];c[11]=r[12];
+     UINT c[13]{};UINT64 total=0;for(int k=1;k<=9;++k){c[k]=r[k];total+=c[k];}
+     c[10]=r[13];total+=c[10];c[11]=r[12];c[12]=r[14];
      if(!total)continue;++frames;
-     for(int k=1;k<=11;++k)sum[k]+=double(c[k])/double(total);
+     for(int k=1;k<=12;++k)sum[k]+=double(c[k])/double(total);
      const double accept=double(c[8]+c[9])/double(total);
      if(accept<.5)++low;
-     if(accept<minAccept){minAccept=accept;worstFrame=f;for(int k=1;k<=11;++k)worst[k]=c[k];}
+     if(accept<minAccept){minAccept=accept;worstFrame=f;for(int k=1;k<=12;++k)worst[k]=c[k];}
     }
-    if(frames)Log("GI_RESTIR stats frames=%u shaded=%llu frame_gaps=%llu accept_avg=%.4f accept_min=%.4f frames_below_half=%u no_current=%.4f invalid=%.4f offscreen=%.4f stamp=%.4f depth=%.4f empty=%.4f target_zero=%.4f merged=%.4f chosen=%.4f no_projection=%.4f legacy_agree=%.4f",
-     frames,b->shadeCount,b->frameGaps,(sum[8]+sum[9])/frames,minAccept,low,sum[1]/frames,sum[2]/frames,sum[3]/frames,sum[4]/frames,sum[5]/frames,sum[6]/frames,sum[7]/frames,sum[8]/frames,sum[9]/frames,sum[10]/frames,sum[11]/frames);
-    if(frames)Log("GI_RESTIR worst frame=%.0f no_current=%u invalid=%u offscreen=%u stamp=%u depth=%u empty=%u target_zero=%u merged=%u chosen=%u no_projection=%u legacy_agree=%u",
-     worstFrame,worst[1],worst[2],worst[3],worst[4],worst[5],worst[6],worst[7],worst[8],worst[9],worst[10],worst[11]);
+    if(frames)Log("GI_RESTIR stats frames=%u shaded=%llu frame_gaps=%llu accept_avg=%.4f accept_min=%.4f frames_below_half=%u no_current=%.4f invalid=%.4f offscreen=%.4f stamp=%.4f depth=%.4f empty=%.4f target_zero=%.4f merged=%.4f chosen=%.4f no_projection=%.4f legacy_agree=%.4f boiled=%.4f",
+     frames,b->shadeCount,b->frameGaps,(sum[8]+sum[9])/frames,minAccept,low,sum[1]/frames,sum[2]/frames,sum[3]/frames,sum[4]/frames,sum[5]/frames,sum[6]/frames,sum[7]/frames,sum[8]/frames,sum[9]/frames,sum[10]/frames,sum[11]/frames,sum[12]/frames);
+    if(frames)Log("GI_RESTIR worst frame=%.0f no_current=%u invalid=%u offscreen=%u stamp=%u depth=%u empty=%u target_zero=%u merged=%u chosen=%u no_projection=%u legacy_agree=%u boiled=%u",
+     worstFrame,worst[1],worst[2],worst[3],worst[4],worst[5],worst[6],worst[7],worst[8],worst[9],worst[10],worst[11],worst[12]);
     const D3D12_RANGE none{};b->statsReadback->Unmap(0,&none);
    }
   }
@@ -163,7 +163,16 @@ public:
    D3D12_RESOURCE_BARRIER all{};all.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;all.UAV.pResource=nullptr;list->ResourceBarrier(1,&all);
    if(!pipelines->temporal.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,reservoirs)){
     static std::atomic<bool> told{false};if(!told.exchange(true))Log("GI_RESTIR temporal_record_failed=1");
-   }else RestirStats(list);
+   }else{
+    RestirStats(list);
+#ifdef CONTROL_GI_RESTIR_SPATIAL
+    // Temporal reservoirs (this frame's slot) complete before neighbours read them.
+    D3D12_RESOURCE_BARRIER all2{};all2.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;all2.UAV.pResource=nullptr;list->ResourceBarrier(1,&all2);
+    if(!pipelines->spatial.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,reservoirs)){
+     static std::atomic<bool> told{false};if(!told.exchange(true))Log("GI_RESTIR spatial_record_failed=1");
+    }
+#endif
+   }
   }else
 #endif
   if(!pipelines->evaluator.Record(list,bindings,target,training.Get(),width,height,step,capacity,pixelBytes!=0,roiX,roiY,sceneAudit,textureMipOne_,false,motionBytes!=0))return false;

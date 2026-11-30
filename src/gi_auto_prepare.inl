@@ -34,6 +34,9 @@ inline void Observe(ID3D12Device* device,const D3D12_COMPUTE_PIPELINE_STATE_DESC
    // Optional: failure leaves the plain Trim3 Lighting path untouched.
    HRESULT rh=bundle->restirLighting.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kRestirLighting,sizeof(gi_auto_shader::kRestirLighting)},false,true);
    if(SUCCEEDED(rh))rh=bundle->temporal.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kTemporal,sizeof(gi_auto_shader::kTemporal)},false,true);
+#ifdef CONTROL_GI_RESTIR_SPATIAL
+   if(SUCCEEDED(rh))rh=bundle->spatial.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kSpatial,sizeof(gi_auto_shader::kSpatial)},false,true);
+#endif
    bundle->restirReady=SUCCEEDED(rh);
    Log("GI_RESTIR ready=%u hr=0x%08lX",unsigned(bundle->restirReady),static_cast<unsigned long>(rh));
   }

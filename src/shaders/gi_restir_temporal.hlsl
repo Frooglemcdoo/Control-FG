@@ -46,6 +46,11 @@ float GIRestirTarget(float3 Lo,float3 position,float3 origin,float3 normal){
 #define RS_CHOSEN 9u
 #define RS_NOPROJECTION 10u
 static bool gLegacyAgree=false;
+static bool gBoiled=false;
+#ifndef GI_RESTIR_BOIL
+// RTXDI boilingFilterStrength 0.2 -> multiplier 10/0.2-9 = 41.
+#define GI_RESTIR_BOIL 41.0f
+#endif
 uint GIRestirRun(uint3 id) {
  if(any(id.xy>=uint2(trainingWidth,trainingHeight)))return RS_SKIP;
  const uint rays=selection.rayCount;
@@ -144,7 +149,17 @@ uint GIRestirRun(uint3 id) {
  GIRestirSample next=pick;
  next.stamp=GIRestirStamp(frame);next.depth=depth;next.miss=cur.miss;next.M=M;
  next.W=pickTarget>0&&wSum>0?wSum/(float(M)*pickTarget):0;
- if(!(next.W>0)||!isfinite(next.W)){next.W=0;next.material=65535u;}
+ if(!(next.W>0)||!isfinite(next.W)){next.W=0;next.material=65535u;wSum=0;}
+ // R499 boiling filter (RTXDI): a reservoir whose weight is far above its
+ // wave tile's average (a rare very bright hit, e.g. the lamp shade seen by a
+ // few rays) is reset instead of being kept and spread for many frames.
+ {
+  const bool valid=next.W>0;
+  const float tileSum=WaveActiveSum(valid?wSum:0);
+  const uint tileCount=WaveActiveCountBits(valid);
+  const float mean=tileCount?tileSum/float(tileCount):0;
+  if(valid&&tileCount>=4u&&wSum>mean*GI_RESTIR_BOIL){next.W=0;next.material=65535u;gBoiled=true;}
+ }
  giRestir[current]=GIRestirPack(next);
 
  // Estimate f(y)*W with f = Lo*cos/pi, plus this frame's misses.
@@ -157,7 +172,9 @@ uint GIRestirRun(uint3 id) {
  float width=(fade.y+fade.x)-nearEdge;float tt=saturate((depth-nearEdge)*rcp(width));
  float scale=mad(tt*tt*(3-2*tt),fade.w-fade.z,fade.z);
  const float3 result=throughput*scale*(hitPart+cur.miss);
+#ifndef GI_RESTIR_SPATIAL
  if(all(isfinite(result))&&all(result>=0))g_rwtDiffuseGIColorTarget[id.xy]=float4(result,1);
+#endif
  return status;
 }
 // Per-frame counters in a 128-frame ring after the two reservoir slots
@@ -176,7 +193,8 @@ void GIRestirCount(uint index,uint code,bool hit){
    case 8u:InterlockedAdd(giRestir[index].c.x,n);break;
    case 9u:InterlockedAdd(giRestir[index].c.y,n);break;
    case 10u:InterlockedAdd(giRestir[index+1u].a.y,n);break;
-   default:InterlockedAdd(giRestir[index+1u].a.x,n);break;
+   case 11u:InterlockedAdd(giRestir[index+1u].a.x,n);break;
+   default:InterlockedAdd(giRestir[index+1u].a.z,n);break;
   }
  }
 }
@@ -187,5 +205,6 @@ void main(uint3 id:SV_DispatchThreadID) {
  if(code!=RS_SKIP){
   [unroll]for(uint k=1u;k<=10u;++k)GIRestirCount(index,k,code==k);
   GIRestirCount(index,11u,gLegacyAgree);
+  GIRestirCount(index,12u,gBoiled);
  }
 }
