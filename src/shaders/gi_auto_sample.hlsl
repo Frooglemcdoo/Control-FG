@@ -48,6 +48,11 @@ GIAutoDraw GIAutoSamplePrepared(uint2 pixel,uint frame,uint batch,uint ray,
                       float3 normal,GIAutoPrepared prepared,GIAutoSelection selection) {
  // Both stages use the invocation seed, never independently sourced native CB clocks.
  frame=selection.sampleFrame;
+#ifdef GI_FREEZE_NOISE
+ // Diagnostic: identical ray directions every frame. With a still camera the
+ // GI input to RR no longer changes, so any flicker left comes from elsewhere.
+ frame=0u;
+#endif
  GIAutoDraw result=(GIAutoDraw)0;
  uint seed=GIAutoSeed(pixel,frame,batch,ray);
  result.range=GIProducerUnit(seed,0x967a889bu);
