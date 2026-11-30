@@ -103,6 +103,45 @@ public:
   }
   producerPrepared=true;
  }
+#ifdef CONTROL_GI_RESTIR
+ // R497 stats: frame continuity on the CPU, and every 120 frames a readback of
+ // the GPU counter ring (history kept / rejected and why, per frame).
+ void RestirStats(ID3D12GraphicsCommandList4* list)noexcept {
+  auto* b=pipelines.Get();const UINT frame=target.Selection().sampleFrame;
+  if(b->lastShadeFrame&&frame!=b->lastShadeFrame+1)++b->frameGaps;
+  b->lastShadeFrame=frame;++b->shadeCount;
+  if(frame%120)return;
+  if(!b->statsReadback){
+   if(FAILED(Buffer(ownerDevice.Get(),D3D12AutoPipelineBundle::kStatsBytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,false,b->statsReadback)))return;
+  }else if(b->statsPending){
+   void* mapped=nullptr;const D3D12_RANGE range{0,SIZE_T(D3D12AutoPipelineBundle::kStatsBytes)};
+   if(SUCCEEDED(b->statsReadback->Map(0,&range,&mapped))&&mapped){
+    const auto* u=static_cast<const UINT*>(mapped);
+    unsigned frames=0,low=0;double sum[10]{};double minAccept=2,worstFrame=0;UINT worst[10]{};
+    for(UINT s=0;s<128;++s){
+     const UINT* r=u+s*24;const UINT f=r[0];
+     if(!f||f>b->statsFrame||b->statsFrame-f>=128)continue;
+     UINT c[10]{};UINT64 total=0;for(int k=1;k<=9;++k){c[k]=r[k];total+=c[k];}
+     if(!total)continue;++frames;
+     for(int k=1;k<=9;++k)sum[k]+=double(c[k])/double(total);
+     const double accept=double(c[8]+c[9])/double(total);
+     if(accept<.5)++low;
+     if(accept<minAccept){minAccept=accept;worstFrame=f;for(int k=1;k<=9;++k)worst[k]=c[k];}
+    }
+    if(frames)Log("GI_RESTIR stats frames=%u shaded=%llu frame_gaps=%llu accept_avg=%.4f accept_min=%.4f frames_below_half=%u no_current=%.4f invalid=%.4f offscreen=%.4f stamp=%.4f depth=%.4f empty=%.4f target_zero=%.4f merged=%.4f chosen=%.4f",
+     frames,b->shadeCount,b->frameGaps,(sum[8]+sum[9])/frames,minAccept,low,sum[1]/frames,sum[2]/frames,sum[3]/frames,sum[4]/frames,sum[5]/frames,sum[6]/frames,sum[7]/frames,sum[8]/frames,sum[9]/frames);
+    if(frames)Log("GI_RESTIR worst frame=%.0f no_current=%u invalid=%u offscreen=%u stamp=%u depth=%u empty=%u target_zero=%u merged=%u chosen=%u",
+     worstFrame,worst[1],worst[2],worst[3],worst[4],worst[5],worst[6],worst[7],worst[8],worst[9]);
+    const D3D12_RANGE none{};b->statsReadback->Unmap(0,&none);
+   }
+  }
+  D3D12_RESOURCE_BARRIER t{};t.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+  t.Transition={b->reservoirs.Get(),D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE};list->ResourceBarrier(1,&t);
+  list->CopyBufferRegion(b->statsReadback.Get(),0,b->reservoirs.Get(),2ull*width*height*D3D12AutoPipelineBundle::kReservoirStride,D3D12AutoPipelineBundle::kStatsBytes);
+  std::swap(t.Transition.StateBefore,t.Transition.StateAfter);list->ResourceBarrier(1,&t);
+  b->statsPending=true;b->statsFrame=frame;
+ }
+#endif
  bool Shade(ID3D12GraphicsCommandList4* list,const ComputeBindingSnapshot& bindings)noexcept {
   if(shaded||!pipelines)return false;
   PrepareProducer(list);
@@ -123,7 +162,7 @@ public:
    D3D12_RESOURCE_BARRIER all{};all.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;all.UAV.pResource=nullptr;list->ResourceBarrier(1,&all);
    if(!pipelines->temporal.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,reservoirs)){
     static std::atomic<bool> told{false};if(!told.exchange(true))Log("GI_RESTIR temporal_record_failed=1");
-   }
+   }else RestirStats(list);
   }else
 #endif
   if(!pipelines->evaluator.Record(list,bindings,target,training.Get(),width,height,step,capacity,pixelBytes!=0,roiX,roiY,sceneAudit,textureMipOne_,false,motionBytes!=0))return false;

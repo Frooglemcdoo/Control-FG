@@ -211,8 +211,20 @@ groupshared float halfDepth[128], halfHit[128];
 groupshared float3 halfNormal[128], halfColor[128];
 #endif
 #endif
+#ifdef GI_RESTIR
+// Clears this frame's slot of the ReSTIR stats ring (read by the temporal pass).
+void GIRestirClearStats(uint3 id){
+ if(any(id.xy!=0u))return;
+ const uint index=2u*trainingWidth*trainingHeight+(selection.sampleFrame&127u)*2u;
+ GIRestirRecord z;z.a=uint4(selection.sampleFrame,0,0,0);z.b=0;z.c=0;
+ giRestir[index]=z;z.a.x=0;giRestir[index+1u]=z;
+}
+#endif
 [numthreads(8,16,1)]
 void main(uint3 id:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
+#ifdef GI_RESTIR
+ GIRestirClearStats(id);
+#endif
  uint block=lane/64, first=block*64;
  if(lane==first)blockSlot[block]=0xffffffff;
  GroupMemoryBarrierWithGroupSync();

@@ -30,6 +30,10 @@ public:
  std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> retiredReservoirs;
  UINT reservoirWidth=0,reservoirHeight=0;
  static constexpr UINT64 kReservoirStride=48;
+ // R497 stats: 128-frame ring of two records after the two reservoir slots.
+ static constexpr UINT64 kStatsBytes=256*48;
+ Microsoft::WRL::ComPtr<ID3D12Resource> statsReadback;
+ bool statsPending=false;UINT statsFrame=0,lastShadeFrame=0;UINT64 shadeCount=0,frameGaps=0;
  // Returns the GPU address, creating or resizing the buffer if needed. Old
  // buffers are retired, never released while frames may still use them.
  D3D12_GPU_VIRTUAL_ADDRESS Reservoirs(ID3D12Device* device,UINT width,UINT height,bool* created=nullptr)noexcept {
@@ -37,7 +41,7 @@ public:
   if(reservoirs&&reservoirWidth==width&&reservoirHeight==height)return reservoirs->GetGPUVirtualAddress();
   if(!device||!width||!height)return 0;
   D3D12_HEAP_PROPERTIES hp{};hp.Type=D3D12_HEAP_TYPE_DEFAULT;hp.CreationNodeMask=hp.VisibleNodeMask=1;
-  D3D12_RESOURCE_DESC rd{};rd.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;rd.Width=2ull*width*height*kReservoirStride;rd.Height=1;
+  D3D12_RESOURCE_DESC rd{};rd.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;rd.Width=2ull*width*height*kReservoirStride+kStatsBytes;rd.Height=1;
   rd.DepthOrArraySize=rd.MipLevels=1;rd.SampleDesc.Count=1;rd.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;rd.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
   Microsoft::WRL::ComPtr<ID3D12Resource> fresh;
   if(FAILED(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&rd,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,nullptr,IID_PPV_ARGS(&fresh)))||!fresh)return 0;
