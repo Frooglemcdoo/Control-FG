@@ -105,10 +105,14 @@ void main(uint3 id:SV_DispatchThreadID) {
  const uint mcap=GI_RESTIR_MCAP*rays;
  const float angle0=GIRestirRandom(rng)*6.2831853f;
 
- [loop]for(uint k=0u;k<GI_RESTIR_SPATIAL_TAPS;++k){
+ // R505 A/B: bit 23 = wider sharing (10 taps within 32 px instead of 5 within 24).
+ const bool wide=(trainingStepPacked&8388608u)!=0;
+ const uint taps=wide?10u:GI_RESTIR_SPATIAL_TAPS;
+ const float radius=wide?32.0f:GI_RESTIR_SPATIAL_RADIUS;
+ [loop]for(uint k=0u;k<taps;++k){
   // Golden-angle spiral with a per-pixel, per-frame rotation and radius jitter.
   const float a=angle0+float(k)*2.3999632f;
-  const float r=GI_RESTIR_SPATIAL_RADIUS*sqrt((float(k)+GIRestirRandom(rng))/float(GI_RESTIR_SPATIAL_TAPS));
+  const float r=radius*sqrt((float(k)+GIRestirRandom(rng))/float(taps));
   const int2 q=int2(id.xy)+int2(round(float2(cos(a),sin(a))*max(r,1.5f)));
   if(any(q<0)||q.x>=int(trainingWidth)||q.y>=int(trainingHeight)||all(q==int2(id.xy)))continue;
   const GIRestirSample c=GIRestirUnpack(giRestir[GIRestirIndex(uint2(q),slot,trainingWidth,trainingHeight)]);

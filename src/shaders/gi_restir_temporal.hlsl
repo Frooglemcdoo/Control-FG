@@ -164,7 +164,8 @@ uint GIRestirRun(uint3 id) {
   const float tileSum=WaveActiveSum(valid?wSum:0);
   const uint tileCount=WaveActiveCountBits(valid);
   const float mean=tileCount?tileSum/float(tileCount):0;
-  if(valid&&tileCount>=4u&&wSum>mean*GI_RESTIR_BOIL){next.W=0;next.material=65535u;gBoiled=true;}
+  // R505 A/B: bit 23 = stricter filter (RTXDI strength 0.5 -> 11x).
+  if(valid&&tileCount>=4u&&wSum>mean*((trainingStepPacked&8388608u)?11.0f:GI_RESTIR_BOIL)){next.W=0;next.material=65535u;gBoiled=true;}
  }
  giRestir[current]=GIRestirPack(next);
 
