@@ -1158,6 +1158,8 @@ static bool ReadSceneRawGI(void* out) noexcept {
  return RRInputCaptureReadNative(reinterpret_cast<void*>(value.native),texture.resource,static_cast<RRGuideInputTexture*>(out),true);
 }
 static const bool sceneRawRegistered=[] {gi_scene_capture::rawTexture.store(&ReadSceneRawGI);return true;}();
+static ID3D12Resource* ABRawGI() {RRGuideInputTexture t{};return ReadSceneRawGI(&t)?t.resource:nullptr;}
+static const bool abRawRegistered=[] {gi_ab_probe::rawResource.store(&ABRawGI);return true;}();
 #endif
 
 #include "nrd_diffuse_runtime.h"

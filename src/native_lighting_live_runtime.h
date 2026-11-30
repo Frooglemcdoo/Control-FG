@@ -22,6 +22,7 @@
 #include "gi_reuse/d3d12_snapshot_retirement.h"
 #include "gi_reuse/d3d12_index_sample.h"
 #include "rr_capture_ui.h"
+#include "gi_ab_probe.h"
 #include "rr_gi_pipeline.h"
 #include "native_lighting_isolation.h"
 #include "rt_baked_gi_patches.generated.h"
@@ -522,7 +523,6 @@ inline void STDMETHODCALLTYPE SetHook(ID3D12GraphicsCommandList* list, ID3D12Pip
     if (alternate) alternate->Release();
     binding.Recorded();
 }
-#include "gi_ab_probe.h"
 inline void STDMETHODCALLTYPE ComputeDispatchHook(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z) {
     const auto hooks=Lookup(list);const auto original=hooks.dispatch;if(!original)return;
     if(gi_compute_hooks::Muted()){original(list,x,y,z);return;}

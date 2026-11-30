@@ -18,6 +18,8 @@
 namespace gi_ab_probe {
 inline constexpr unsigned kSnapshots=8,kSpacing=15,kLatency=12;
 inline std::atomic<unsigned> requested{0};
+// Registered by probe.cpp: returns the bound g_rwtDiffuseGIColorTarget resource (no reference added).
+inline std::atomic<ID3D12Resource*(*)()> rawResource{nullptr};
 struct Slot {
  Microsoft::WRL::ComPtr<ID3D12Resource> readback;
  UINT64 frame=0;UINT x=0,y=0,w=0,h=0,pitch=0;DXGI_FORMAT format=DXGI_FORMAT_UNKNOWN;
@@ -105,20 +107,20 @@ inline void AfterEvaluator(ID3D12GraphicsCommandList* list,bool owned)noexcept{
  const unsigned req=requested.load();
  if(req!=activeRequest){activeRequest=req;taken=0;nextCapture=evaluatorFrames;}
  if(!req||taken>=kSnapshots||evaluatorFrames<nextCapture)return;
- const auto read=gi_scene_capture::rawTexture.load();RRGuideInputTexture raw{};
- if(!read||!read(&raw)||!raw.resource){Log("GI_AB raw_target_unavailable=1");taken=kSnapshots;return;}
- const auto& d=raw.desc;
+ const auto read=rawResource.load();ID3D12Resource* rawTarget=read?read():nullptr;
+ if(!rawTarget){Log("GI_AB raw_target_unavailable=1");taken=kSnapshots;return;}
+ const D3D12_RESOURCE_DESC d=rawTarget->GetDesc();
  if(d.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE2D||(d.Format!=DXGI_FORMAT_R16G16B16A16_FLOAT&&d.Format!=DXGI_FORMAT_R32G32B32A32_FLOAT)||d.Width<64||d.Height<64){
   Log("GI_AB raw_target_unsupported format=%u width=%llu height=%u",unsigned(d.Format),d.Width,d.Height);taken=kSnapshots;return;}
  Slot* slot=nullptr;for(auto& s:slots)if(!s.busy){slot=&s;break;}if(!slot)return;
  const auto roi=gi_reuse::GIAuditRegion(UINT(d.Width),d.Height,gi_auto_capture::center.load()&65535u,gi_auto_capture::center.load()>>16);
  const UINT bpp=d.Format==DXGI_FORMAT_R16G16B16A16_FLOAT?8:16;const UINT pitch=(roi.w*bpp+255)&~255u;
- Microsoft::WRL::ComPtr<ID3D12Device> device;if(FAILED(raw.resource->GetDevice(IID_PPV_ARGS(&device))))return;
+ Microsoft::WRL::ComPtr<ID3D12Device> device;if(FAILED(rawTarget->GetDevice(IID_PPV_ARGS(&device))))return;
  D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_READBACK};D3D12_RESOURCE_DESC buffer{};
  buffer.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;buffer.Width=UINT64(pitch)*roi.h;buffer.Height=1;buffer.DepthOrArraySize=1;buffer.MipLevels=1;buffer.SampleDesc.Count=1;buffer.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
  Microsoft::WRL::ComPtr<ID3D12Resource> readback;
  if(FAILED(device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&buffer,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&readback)))){Log("GI_AB readback_alloc_failed=1");taken=kSnapshots;return;}
- if(!RecordCopy(list,raw.resource,readback.Get(),d.Format,roi.x,roi.y,roi.w,roi.h,pitch)){Log("GI_AB record_exception=1");taken=kSnapshots;return;}
+ if(!RecordCopy(list,rawTarget,readback.Get(),d.Format,roi.x,roi.y,roi.w,roi.h,pitch)){Log("GI_AB record_exception=1");taken=kSnapshots;return;}
  slot->readback=readback;slot->frame=evaluatorFrames;slot->x=roi.x;slot->y=roi.y;slot->w=roi.w;slot->h=roi.h;slot->pitch=pitch;slot->format=d.Format;
  slot->owned=owned;slot->guided=gi_auto_capture::guided.load();slot->busy=true;slot->index=taken;slot->request=req;
  ++taken;nextCapture=evaluatorFrames+kSpacing;
