@@ -241,7 +241,13 @@ void main(uint3 id:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
     [unroll]for(uint k=0;k<6u;++k){const float hi=max(tk[k],v);v=min(tk[k],v);tk[k]=hi;}
    }
   }
-  const uint dropCount=min(6u,(levelCount+2u)/5u);
+#ifndef GI_RAY_TRIM_DIV
+#define GI_RAY_TRIM_DIV 5u
+#endif
+  // DIV 5 (probe after 92256) crushed sparse light: boiling, grainy characters.
+  // DIV 8 keeps Trim3's 3-of-24 in the group interior and only loosens edges
+  // and corners (8 neighbours -> drop 1, not 3), removing the tile-grid bias.
+  const uint dropCount=min(6u,(levelCount+GI_RAY_TRIM_DIV/2u)/GI_RAY_TRIM_DIV);
   float dropped=0;
   [unroll]for(uint k=0;k<6u;++k)dropped+=k<dropCount?tk[k]:0;
   const bool trimmed=levelCount>=6u;
