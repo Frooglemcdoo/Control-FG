@@ -41,6 +41,23 @@ static float gHalfHit=65504;
 bool GIHalfActive(uint2 p){const uint phase=selection.sampleFrame&3u;return (p.x&1u)==(phase&1u)&&(p.y&1u)==(phase>>1u);}
 #endif
 float GIRayMaxChannel(float3 c){return max(c.r,max(c.g,c.b));}
+#ifdef GI_RAY_REUSE
+// R496 spatial sample reuse (ReSTIR-GI-style, current frame only). Each pixel
+// also evaluates 8 neighbours' ray hits for its own position and normal, with
+// the solid-angle Jacobian, then averages the per-pixel estimators. A rare hit
+// on a small bright patch (lamp shade, projector screen) is then shared, with
+// the correct weight, by every neighbour instead of appearing as one 300x dot.
+// No history and no motion vectors: this cannot ghost or smear.
+#ifdef GI_HALF_RES
+#error GI_RAY_REUSE does not support GI_HALF_RES
+#endif
+static float3 gReuseL[4];      // secondary radiance x sampling weight (no throughput)
+static float3 gReuseHit[4];    // world hit position
+static float3 gReuseHitN[4];   // world hit shading normal
+static uint gReuseMiss=0;      // bit per ray: no geometry hit
+static float3 gReuseOrigin=0,gReuseNormal=0,gReuseThroughput=0;
+static float gReuseDepth=0;
+#endif
 #endif
 void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GIWorldGuideKey key) {
  bestTraining=(GIAutoTraining)0;
@@ -146,6 +163,16 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
 #ifdef GI_RAY_CLAMP
   gRayC[slice]=rgb*draw.weight;
 #endif
+#ifdef GI_RAY_REUSE
+  if(slice<4u){
+   gReuseL[slice]=asfloat(receiver.r15.xyz)*draw.weight;
+   if(hit.material<65534u){
+    gReuseHit[slice]=GIFrozenTransform(float4(asfloat(hit.positionUV.xyz),1),6,giCB0).xyz;
+    const float3 hn=GIFrozenTransform(float4(asfloat(hit.normalUV.xyz),0),6,giCB0).xyz;
+    gReuseHitN[slice]=dot(hn,hn)>1e-12f?normalize(hn):float3(0,0,0);
+   }else{gReuseMiss|=1u<<slice;gReuseHit[slice]=0;gReuseHitN[slice]=0;}
+  }
+#endif
  }
  if(bestTraining.valid)key=GIMakeWorldGuideKey(GIFrozenPoint(source.origin*.125f),GIFrozenPoint(source.normal));
  float3 radiance=weightedSum/float(selection.rayCount);
@@ -160,6 +187,9 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
  #ifdef GI_RAY_CLAMP
  gRayScale=scale/float(selection.rayCount);gRayCount=selection.rayCount;
  gRayLevel=GIRayMaxChannel(scale*radiance);gRayPending=true;
+#ifdef GI_RAY_REUSE
+ gReuseOrigin=source.origin;gReuseNormal=normalize(source.normal);gReuseThroughput=throughput;gReuseDepth=depth;
+#endif
  #else
  g_rwtDiffuseGIColorTarget[id.xy]=float4(scale*radiance,1);
  #endif
@@ -176,6 +206,13 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
 groupshared uint blockSlot[2], blockWinner[2], score[128];
 #ifdef GI_RAY_CLAMP
 groupshared float rayLevel[128];
+#ifdef GI_RAY_REUSE
+groupshared float3 reuseL[512],reuseHit[512],reuseHitN[512];
+groupshared float3 reuseOrigin[128],reuseNormal[128];
+groupshared float reuseDepth[128];
+groupshared uint reuseMiss[128];
+uint GIReuseHash(uint x){x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;x^=x>>16;return x;}
+#endif
 #ifdef GI_HALF_RES
 #ifndef GI_RAY_CLAMP
 #error GI_HALF_RES requires GI_RAY_CLAMP (deferred GI target write)
@@ -269,12 +306,76 @@ void main(uint3 id:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
   [loop]for(uint r=0;r<gRayCount;++r){
    const float3 c=gRayC[r]*gRayScale;
    const float m=GIRayMaxChannel(c);
+#ifdef GI_RAY_REUSE
+   // Share the clamped ray: same factor applied to the throughput-free value.
+   if(r<4u)gReuseL[r]*=(limit&&m>limitValue)?(limitValue/m):1.0f;
+#endif
    clamped+=(limit&&m>limitValue)?c*(limitValue/m):c;
   }
+#ifdef GI_RAY_REUSE
+  if(gRayCount>4u)
+#endif
   g_rwtDiffuseGIColorTarget[id.xy]=float4(clamped,1);
 #ifdef GI_HALF_RES
   halfColor[lane]=clamped;
 #endif
+ }
+#endif
+#ifdef GI_RAY_REUSE
+ {
+  const bool share=gRayPending&&gRayCount<=4u;
+  reuseOrigin[lane]=gReuseOrigin;reuseNormal[lane]=gReuseNormal;
+  reuseDepth[lane]=share?gReuseDepth:-1.0f;reuseMiss[lane]=gReuseMiss;
+  [unroll]for(uint r=0;r<4u;++r){
+   const bool live=share&&r<gRayCount;
+   reuseL[lane*4u+r]=live?gReuseL[r]:float3(0,0,0);
+   reuseHit[lane*4u+r]=gReuseHit[r];reuseHitN[lane*4u+r]=gReuseHitN[r];
+  }
+  GroupMemoryBarrierWithGroupSync();
+  if(share){
+   const int lx=int(lane%8u),ly=int(lane/8u);
+   const float3 o=gReuseOrigin,n=gReuseNormal;
+   // Own rays: exactly the Trim3 result.
+   float3 sum=0;
+   [loop]for(uint r=0;r<gRayCount;++r)sum+=gReuseL[r];
+   uint used=1;
+   // Eight neighbours within radius 3, pattern rotated/flipped per pixel and
+   // frame; offsets leaving the 8x16 group are mirrored back inside, so every
+   // pixel has the same candidate count (no group-grid pattern).
+   static const int2 kOffsets[8]={int2(2,1),int2(-1,2),int2(-2,-1),int2(1,-2),int2(3,0),int2(0,3),int2(-3,0),int2(0,-3)};
+   const uint h=GIReuseHash(uint(id.x)*73856093u^uint(id.y)*19349663u^selection.sampleFrame*83492791u);
+   const bool swapXY=(h&1u)!=0,flipX=(h&2u)!=0,flipY=(h&4u)!=0;
+   [unroll]for(uint k=0;k<8u;++k){
+    int2 d=kOffsets[k];
+    if(swapXY)d=d.yx;if(flipX)d.x=-d.x;if(flipY)d.y=-d.y;
+    int qx=lx+d.x,qy=ly+d.y;
+    if(qx<0||qx>=8)qx=lx-d.x;if(qy<0||qy>=16)qy=ly-d.y;
+    const uint q=uint(qy*8+qx);
+    if(q==lane||reuseDepth[q]<0)continue;
+    const float3 ok=reuseOrigin[q],nk=reuseNormal[q];
+    // Same surface: close to this pixel's plane and similar orientation.
+    if(abs(dot(n,ok-o))>.02f*max(gReuseDepth,.05f)||dot(n,nk)<.9f)continue;
+    float3 part=0;
+    [loop]for(uint r=0;r<gRayCount;++r){
+     const float3 L=reuseL[q*4u+r];
+     if(!any(L>0))continue;
+     if(reuseMiss[q]&(1u<<r)){part+=L;continue;}
+     const float3 xs=reuseHit[q*4u+r],ns=reuseHitN[q*4u+r];
+     const float3 vr=xs-o,vk=xs-ok;
+     const float dr2=dot(vr,vr),dk2=dot(vk,vk);
+     if(dr2<1e-8f||dk2<1e-8f)continue;
+     const float3 wr=vr*rsqrt(dr2),wk=vk*rsqrt(dk2);
+     const float cosR=dot(n,wr),cosK=dot(nk,wk);
+     if(cosR<=0||cosK<=1e-3f)continue;
+     const float phiR=dot(ns,ns)>0?abs(dot(ns,wr)):1.0f,phiK=dot(ns,ns)>0?abs(dot(ns,wk)):1.0f;
+     // Solid-angle Jacobian from the neighbour's sample to this pixel.
+     const float g=min((cosR/cosK)*(phiR/max(phiK,1e-3f))*(dk2/dr2),3.0f);
+     part+=L*g;
+    }
+    sum+=part;++used;
+   }
+   g_rwtDiffuseGIColorTarget[id.xy]=float4(gReuseThroughput*gRayScale*sum/float(used),1);
+  }
  }
 #endif
 #ifdef GI_HALF_RES
