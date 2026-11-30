@@ -223,7 +223,7 @@ void GIRestirClearStats(uint3 id){
 #endif
 [numthreads(8,16,1)]
 void main(uint3 id:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
-#ifdef GI_RESTIR
+#if defined(GI_RESTIR)&&!defined(GI_RESTIR_LEAN)
  GIRestirClearStats(id);
 #endif
  uint block=lane/64, first=block*64;

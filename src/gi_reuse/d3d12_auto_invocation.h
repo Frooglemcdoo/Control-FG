@@ -157,7 +157,11 @@ public:
   const bool restir=pipelines->restirReady&&gi_auto_capture::restir.load()&&(target.Selection().rayCount==2||target.Selection().rayCount==4);
   if(restir){
    bool created=false;reservoirs=pipelines->Reservoirs(ownerDevice.Get(),width,height,&created);
+   #ifdef CONTROL_GI_RESTIR_LEAN
+   if(created)Log("GI_RESTIR reservoirs width=%u height=%u bytes=%llu lean=1",width,height,1ull*width*height*D3D12AutoPipelineBundle::kReservoirStride);
+#else
    if(created)Log("GI_RESTIR reservoirs width=%u height=%u bytes=%llu",width,height,2ull*width*height*D3D12AutoPipelineBundle::kReservoirStride);
+#endif
    if(!reservoirs){static std::atomic<bool> told{false};if(!told.exchange(true))Log("GI_RESTIR reservoirs_failed=1");}
   }
   if(restir&&reservoirs){
@@ -165,6 +169,12 @@ public:
    if(!pipelines->restirLighting.Record(list,bindings,target,training.Get(),width,height,step,capacity,pixelBytes!=0,roiX,roiY,sceneAudit,textureMipOne_,false,motionBytes!=0,reservoirs))return false;
    // Lighting wrote the GI target and the initial reservoirs: make both visible.
    D3D12_RESOURCE_BARRIER all{};all.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;all.UAV.pResource=nullptr;list->ResourceBarrier(1,&all);
+#ifdef CONTROL_GI_RESTIR_LEAN
+   // R506 lean: spatial only straight after Lighting (no temporal pass, no stats).
+   if(!pipelines->spatial.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,reservoirs)){
+    static std::atomic<bool> told{false};if(!told.exchange(true))Log("GI_RESTIR spatial_record_failed=1");
+   }
+#else
    if(!pipelines->temporal.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,gi_auto_capture::restirVariant.load()==2,textureMipOne_,false,gi_auto_capture::restirPickOnly.load(),reservoirs)){
     static std::atomic<bool> told{false};if(!told.exchange(true))Log("GI_RESTIR temporal_record_failed=1");
    }else{
@@ -177,6 +187,7 @@ public:
     }
 #endif
    }
+#endif
   }else
 #endif
   if(!pipelines->evaluator.Record(list,bindings,target,training.Get(),width,height,step,capacity,pixelBytes!=0,roiX,roiY,sceneAudit,textureMipOne_,false,motionBytes!=0))return false;

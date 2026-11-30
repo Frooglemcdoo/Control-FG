@@ -44,7 +44,13 @@ public:
   if(reservoirs&&reservoirWidth==width&&reservoirHeight==height)return reservoirs->GetGPUVirtualAddress();
   if(!device||!width||!height)return 0;
   D3D12_HEAP_PROPERTIES hp{};hp.Type=D3D12_HEAP_TYPE_DEFAULT;hp.CreationNodeMask=hp.VisibleNodeMask=1;
-  D3D12_RESOURCE_DESC rd{};rd.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;rd.Width=2ull*width*height*kReservoirStride+kStatsBytes+LumBytes(width,height);rd.Height=1;
+  D3D12_RESOURCE_DESC rd{};rd.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;
+#ifdef CONTROL_GI_RESTIR_LEAN
+  rd.Width=1ull*width*height*kReservoirStride; // R506: one slot, no stats/metric
+#else
+  rd.Width=2ull*width*height*kReservoirStride+kStatsBytes+LumBytes(width,height);
+#endif
+  rd.Height=1;
   rd.DepthOrArraySize=rd.MipLevels=1;rd.SampleDesc.Count=1;rd.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;rd.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
   Microsoft::WRL::ComPtr<ID3D12Resource> fresh;
   if(FAILED(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&rd,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,nullptr,IID_PPV_ARGS(&fresh)))||!fresh)return 0;

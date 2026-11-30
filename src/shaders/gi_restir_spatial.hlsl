@@ -153,5 +153,7 @@ void main(uint3 id:SV_DispatchThreadID) {
  const float scale=mad(tt*tt*(3-2*tt),fade.w-fade.z,fade.z);
  const float3 result=throughput*scale*(hitPart+cur.miss);
  if(all(isfinite(result))&&all(result>=0))g_rwtDiffuseGIColorTarget[id.xy]=float4(result,1);
+#ifndef GI_RESTIR_LEAN
  GIRestirFlicker(id.xy,frame,source.world,depth,GIRestirLum(hitPart+cur.miss));
+#endif
 }

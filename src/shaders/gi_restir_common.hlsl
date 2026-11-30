@@ -14,7 +14,12 @@ struct GIRestirSample {
  float W; float3 Lo; uint M; float clampFactor; float depth; float3 miss;
 };
 uint GIRestirStamp(uint frame){return (frame&0x7fffu)|0x8000u;}
+// R506 lean: spatial-only ReSTIR needs no history, so one reservoir slot.
+#ifdef GI_RESTIR_LEAN
+uint GIRestirIndex(uint2 pixel,uint slot,uint width,uint height){return pixel.y*width+pixel.x;}
+#else
 uint GIRestirIndex(uint2 pixel,uint slot,uint width,uint height){return slot*width*height+pixel.y*width+pixel.x;}
+#endif
 float GIRestirLum(float3 c){return dot(c,float3(.2126f,.7152f,.0722f));}
 uint GIRestirHash(uint x){x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;x^=x>>16;return x;}
 float GIRestirRandom(inout uint state){state=GIRestirHash(state+0x9e3779b9u);return float(state>>8)*(1.0f/16777216.0f);}
