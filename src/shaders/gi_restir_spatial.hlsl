@@ -62,6 +62,11 @@ void main(uint3 id:SV_DispatchThreadID) {
  GIRestirSample pick=cur;
  float pickTarget=cur.W>0&&cur.material<65534u?GIRestirTargetAt(cur.Lo,cur.position,o,n):0;
  float wSum=pickTarget>0?pickTarget*cur.W*float(cur.M):0;
+ // R500: shade with every candidate, not just the randomly picked one.
+ // E[f(y)W] = sum_i w_i f(y_i)/(M p(y_i)) and f/p = Lo/lum(Lo) (cos cancels),
+ // so the pixel gets the expected value of the pick: same mean, no
+ // per-frame jump from which candidate won, and colour from all of them.
+ float3 colourSum=wSum>0?wSum*cur.Lo/max(GIRestirLum(cur.Lo),1e-8f):0;
  uint M=cur.M;
  const uint mcap=GI_RESTIR_MCAP*rays;
  const float angle0=GIRestirRandom(rng)*6.2831853f;
@@ -91,16 +96,20 @@ void main(uint3 id:SV_DispatchThreadID) {
   const uint Mq=min(c.M,mcap);
   const float w=t*c.W*float(Mq)*jacobian;
   if(!isfinite(w)||!(w>0))continue;
-  wSum+=w;M+=Mq;
+  wSum+=w;M+=Mq;colourSum+=w*c.Lo/max(GIRestirLum(c.Lo),1e-8f);
   if(GIRestirRandom(rng)*wSum<w){pick=c;pickTarget=t;}
  }
 
  const float W=pickTarget>0&&wSum>0&&M>0?wSum/(float(M)*pickTarget):0;
  float3 hitPart=0;
+#ifndef GI_RESTIR_PICK_ONLY
+ if(M>0&&all(isfinite(colourSum)))hitPart=colourSum/float(M);
+#else
  if(W>0&&isfinite(W)){
   const float3 v=pick.position-o;
   hitPart=pick.Lo*max(dot(n,normalize(v)),0)*kInvPi*W;
  }
+#endif
  const float4 fade=asfloat(giCB1[17]);const float nearEdge=fade.x-fade.y;
  const float width=(fade.y+fade.x)-nearEdge;const float tt=saturate((depth-nearEdge)*rcp(width));
  const float scale=mad(tt*tt*(3-2*tt),fade.w-fade.z,fade.z);
