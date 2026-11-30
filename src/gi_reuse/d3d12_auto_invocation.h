@@ -6,6 +6,7 @@
 #include "auto_weight_layout.h"
 #include <memory>
 #include "../gi_scene_capture.h"
+#include "../gi_auto_capture_control.h"
 #include "d3d12_auto_timing.h"
 namespace gi_reuse {
 struct GIAutoPublishedTarget {
@@ -107,6 +108,24 @@ public:
   PrepareProducer(list);
   if(pixelBytes||weightBytes){D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;b.UAV.pResource=training.Get();list->ResourceBarrier(1,&b);}
   timing.Mark(list,2);
+#ifdef CONTROL_GI_RESTIR
+  D3D12_GPU_VIRTUAL_ADDRESS reservoirs=0;
+  const bool restir=pipelines->restirReady&&gi_auto_capture::restir.load()&&(target.Selection().rayCount==2||target.Selection().rayCount==4);
+  if(restir){
+   bool created=false;reservoirs=pipelines->Reservoirs(ownerDevice.Get(),width,height,&created);
+   if(created)Log("GI_RESTIR reservoirs width=%u height=%u bytes=%llu",width,height,2ull*width*height*D3D12AutoPipelineBundle::kReservoirStride);
+   if(!reservoirs){static std::atomic<bool> told{false};if(!told.exchange(true))Log("GI_RESTIR reservoirs_failed=1");}
+  }
+  if(restir&&reservoirs){
+   D3D12_RESOURCE_BARRIER history{};history.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;history.UAV.pResource=pipelines->reservoirs.Get();list->ResourceBarrier(1,&history);
+   if(!pipelines->restirLighting.Record(list,bindings,target,training.Get(),width,height,step,capacity,pixelBytes!=0,roiX,roiY,sceneAudit,textureMipOne_,false,motionBytes!=0,reservoirs))return false;
+   // Lighting wrote the GI target and the initial reservoirs: make both visible.
+   D3D12_RESOURCE_BARRIER all{};all.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;all.UAV.pResource=nullptr;list->ResourceBarrier(1,&all);
+   if(!pipelines->temporal.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,reservoirs)){
+    static std::atomic<bool> told{false};if(!told.exchange(true))Log("GI_RESTIR temporal_record_failed=1");
+   }
+  }else
+#endif
   if(!pipelines->evaluator.Record(list,bindings,target,training.Get(),width,height,step,capacity,pixelBytes!=0,roiX,roiY,sceneAudit,textureMipOne_,false,motionBytes!=0))return false;
   timing.Mark(list,3);
 #ifdef CONTROL_GI_REGIONAL

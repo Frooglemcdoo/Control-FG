@@ -110,6 +110,11 @@ inline DWORD WINAPI ThreadProc(LPVOID) noexcept {
    if(probeKey&&!probeHeld){probeVisible=!probeVisible;Log("GI_PROBE box_visible=%d",probeVisible?1:0);if(!probeVisible)gi_auto_box::Close();}
    probeHeld=probeKey;
    if(probeVisible&&game&&!gi_scene_capture::Enabled())gi_auto_box::Tick(game);}
+  // R497: Alt+PageUp toggles ReSTIR GI live (off = Trim3).
+  {static bool restirHeld=false;
+   const bool restirKey=foreground&&(GetAsyncKeyState(VK_MENU)&0x8000)&&(GetAsyncKeyState(VK_PRIOR)&0x8000);
+   if(restirKey&&!restirHeld){const bool on=!gi_auto_capture::restir.load();gi_auto_capture::restir.store(on);Log("GI_RESTIR enabled=%u",unsigned(on));}
+   restirHeld=restirKey;}
   render_fps::Tick(game,now);
   if(!panel)continue;
   if(!foreground){Close(panel);continue;}

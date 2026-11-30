@@ -6,6 +6,8 @@
 #include "d3d12_auto_target_build.h"
 #endif
 #include <atomic>
+#include <mutex>
+#include <vector>
 namespace gi_reuse {
 class D3D12AutoPipelineBundle final:public IUnknown {
  std::atomic<ULONG> refs_{1};
@@ -18,6 +20,32 @@ public:
  D3D12AutoTargetBuild builder;
 #endif
  Microsoft::WRL::ComPtr<ID3D12RootSignature> nativeRoot;
+#ifdef CONTROL_GI_RESTIR
+ // R497 ReSTIR GI: Lighting variant writing the initial reservoir, the temporal
+ // pass, and the persistent reservoir buffer (two frame slots, 48 bytes/pixel).
+ D3D12AutoEvaluator restirLighting,temporal;
+ bool restirReady=false;
+ std::mutex reservoirMutex;
+ Microsoft::WRL::ComPtr<ID3D12Resource> reservoirs;
+ std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> retiredReservoirs;
+ UINT reservoirWidth=0,reservoirHeight=0;
+ static constexpr UINT64 kReservoirStride=48;
+ // Returns the GPU address, creating or resizing the buffer if needed. Old
+ // buffers are retired, never released while frames may still use them.
+ D3D12_GPU_VIRTUAL_ADDRESS Reservoirs(ID3D12Device* device,UINT width,UINT height,bool* created=nullptr)noexcept {
+  std::lock_guard<std::mutex> lock(reservoirMutex);
+  if(reservoirs&&reservoirWidth==width&&reservoirHeight==height)return reservoirs->GetGPUVirtualAddress();
+  if(!device||!width||!height)return 0;
+  D3D12_HEAP_PROPERTIES hp{};hp.Type=D3D12_HEAP_TYPE_DEFAULT;hp.CreationNodeMask=hp.VisibleNodeMask=1;
+  D3D12_RESOURCE_DESC rd{};rd.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;rd.Width=2ull*width*height*kReservoirStride;rd.Height=1;
+  rd.DepthOrArraySize=rd.MipLevels=1;rd.SampleDesc.Count=1;rd.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;rd.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+  Microsoft::WRL::ComPtr<ID3D12Resource> fresh;
+  if(FAILED(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&rd,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,nullptr,IID_PPV_ARGS(&fresh)))||!fresh)return 0;
+  if(reservoirs)retiredReservoirs.push_back(std::move(reservoirs));
+  reservoirs=std::move(fresh);reservoirWidth=width;reservoirHeight=height;if(created)*created=true;
+  return reservoirs->GetGPUVirtualAddress();
+ }
+#endif
  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid,void** out)override {
   if(!out)return E_POINTER;*out=nullptr;if(iid!=__uuidof(IUnknown))return E_NOINTERFACE;
   *out=static_cast<IUnknown*>(this);AddRef();return S_OK;

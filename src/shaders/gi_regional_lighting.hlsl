@@ -41,6 +41,18 @@ static float gHalfHit=65504;
 bool GIHalfActive(uint2 p){const uint phase=selection.sampleFrame&3u;return (p.x&1u)==(phase&1u)&&(p.y&1u)==(phase>>1u);}
 #endif
 float GIRayMaxChannel(float3 c){return max(c.r,max(c.g,c.b));}
+#ifdef GI_RESTIR
+// R497 ReSTIR GI, initial reservoir: one sample chosen from this frame's rays
+// (after the Trim3 clamp) by resampled importance sampling, stored for the
+// temporal pass. The GI target still receives the exact Trim3 result here.
+#include "gi_restir_common.hlsl"
+static float3 gRsLo[4],gRsPos[4],gRsN[4];
+static float2 gRsUV[4];
+static float gRsW[4],gRsFactor[4];
+static uint gRsMat[4];
+static float3 gRsOrigin=0,gRsNormal=0;
+static float gRsDepth=0;
+#endif
 #endif
 void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GIWorldGuideKey key) {
  bestTraining=(GIAutoTraining)0;
@@ -146,6 +158,17 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
 #ifdef GI_RAY_CLAMP
   gRayC[slice]=rgb*draw.weight;
 #endif
+#ifdef GI_RESTIR
+  if(slice<4u){
+   gRsLo[slice]=asfloat(receiver.r15.xyz);gRsW[slice]=draw.weight;gRsMat[slice]=hit.material;gRsFactor[slice]=1;
+   if(hit.material<65534u){
+    gRsPos[slice]=GIFrozenTransform(float4(asfloat(hit.positionUV.xyz),1),6,giCB0).xyz;
+    const float3 hn=GIFrozenTransform(float4(asfloat(hit.normalUV.xyz),0),6,giCB0).xyz;
+    gRsN[slice]=dot(hn,hn)>1e-20f?normalize(hn):float3(0,0,1);
+    gRsUV[slice]=float2(asfloat(hit.normalUV.w),asfloat(hit.positionUV.w));
+   }else{gRsPos[slice]=0;gRsN[slice]=float3(0,0,1);gRsUV[slice]=0;}
+  }
+#endif
  }
  if(bestTraining.valid)key=GIMakeWorldGuideKey(GIFrozenPoint(source.origin*.125f),GIFrozenPoint(source.normal));
  float3 radiance=weightedSum/float(selection.rayCount);
@@ -160,6 +183,9 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
  #ifdef GI_RAY_CLAMP
  gRayScale=scale/float(selection.rayCount);gRayCount=selection.rayCount;
  gRayLevel=GIRayMaxChannel(scale*radiance);gRayPending=true;
+#ifdef GI_RESTIR
+ gRsOrigin=source.origin;gRsNormal=normalize(source.normal);gRsDepth=depth;
+#endif
  #else
  g_rwtDiffuseGIColorTarget[id.xy]=float4(scale*radiance,1);
  #endif
@@ -270,7 +296,39 @@ void main(uint3 id:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
    const float3 c=gRayC[r]*gRayScale;
    const float m=GIRayMaxChannel(c);
    clamped+=(limit&&m>limitValue)?c*(limitValue/m):c;
+#ifdef GI_RESTIR
+   if(r<4u)gRsFactor[r]=(limit&&m>limitValue)?(limitValue/m):1.0f;
+#endif
   }
+#ifdef GI_RESTIR
+  if(gRayCount<=4u){
+   // Streaming RIS over this frame's rays. Target p = lum(Lo)*cos/pi; source
+   // pdf = (cos/pi)/weight, so each candidate's RIS weight is lum(Lo)*weight.
+   uint rng=GIRestirHash(id.x*73856093u^id.y*19349663u^selection.sampleFrame*83492791u);
+   float wSum=0;uint pick=4u;float3 miss=0;
+   [loop]for(uint r=0;r<gRayCount;++r){
+    const float3 Lo=gRsLo[r]*gRsFactor[r];
+    if(gRsMat[r]>=65534u){miss+=Lo*gRsW[r];continue;}
+    const float3 v=gRsPos[r]-gRsOrigin;const float d2=dot(v,v);
+    const float cosR=d2>1e-12f?dot(gRsNormal,v*rsqrt(d2)):0;
+    const float w=cosR>0?GIRestirLum(Lo)*gRsW[r]:0;
+    if(!(w>0)||!isfinite(w))continue;
+    wSum+=w;if(GIRestirRandom(rng)*wSum<w)pick=r;
+   }
+   GIRestirSample s=(GIRestirSample)0;
+   s.stamp=GIRestirStamp(selection.sampleFrame);s.M=gRayCount;s.depth=gRsDepth;s.miss=miss/float(gRayCount);
+   s.material=65535u;s.normal=float3(0,0,1);
+   if(pick<4u){
+    const float3 Lo=gRsLo[pick]*gRsFactor[pick];
+    const float3 v=gRsPos[pick]-gRsOrigin;
+    const float target=GIRestirLum(Lo)*max(dot(gRsNormal,normalize(v)),0)*(1.0f/3.14159265f);
+    s.material=gRsMat[pick];s.position=gRsPos[pick];s.normal=gRsN[pick];s.uv=gRsUV[pick];
+    s.Lo=Lo;s.clampFactor=gRsFactor[pick];
+    s.W=target>0?wSum/(float(gRayCount)*target):0;
+   }
+   giRestir[GIRestirIndex(id.xy,selection.sampleFrame&1u,trainingWidth,trainingHeight)]=GIRestirPack(s);
+  }
+#endif
   g_rwtDiffuseGIColorTarget[id.xy]=float4(clamped,1);
 #ifdef GI_HALF_RES
   halfColor[lane]=clamped;

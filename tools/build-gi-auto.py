@@ -2,7 +2,7 @@
 import argparse,hashlib,json,subprocess,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-p=argparse.ArgumentParser();p.add_argument('--dxc',required=True);p.add_argument('--output',default='build');p.add_argument('--assembler');p.add_argument('--regional',action='store_true');p.add_argument('--r495',action='store_true');p.add_argument('--ray-clamp',type=float);p.add_argument('--r495-stages',action='store_true');p.add_argument('--half-res',action='store_true');p.add_argument('--unguided',action='store_true');p.add_argument('--tmin',type=float);p.add_argument('--median',action='store_true');p.add_argument('--trim',action='store_true');a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--dxc',required=True);p.add_argument('--output',default='build');p.add_argument('--assembler');p.add_argument('--regional',action='store_true');p.add_argument('--r495',action='store_true');p.add_argument('--ray-clamp',type=float);p.add_argument('--r495-stages',action='store_true');p.add_argument('--half-res',action='store_true');p.add_argument('--unguided',action='store_true');p.add_argument('--tmin',type=float);p.add_argument('--median',action='store_true');p.add_argument('--trim',action='store_true');p.add_argument('--restir',action='store_true');a=p.parse_args()
 out=Path(a.output).resolve();out.mkdir(parents=True,exist_ok=True)
 secondary=(ROOT/'src/shaders/gi_evaluator_secondary.generated.hlsl').read_text()
 if a.regional:
@@ -22,9 +22,15 @@ if a.regional:
  (out/'gi_compare_secondary.generated.hlsl').write_text(patch((ROOT/'src/shaders/gi_evaluator_secondary.generated.hlsl').read_text(),paired=True))
  compare=out/'gi-paired-compare.hlsl';compare.write_text((ROOT/'src/shaders/gi_paired_compare.hlsl').read_text().replace('"gi_evaluator_secondary.generated.hlsl"','"gi_compare_secondary.generated.hlsl"'))
  stages.append(('Compare',compare,'cs_6_0','main'))
+if a.restir:
+ # R497 ReSTIR GI: Lighting variant that also writes the initial reservoir, and
+ # the temporal pass. 'Lighting' stays the plain build (fallback, toggle off).
+ stages.append(('RestirLighting',lighting,'cs_6_0','main'))
+ temporal=out/'gi-restir-temporal.hlsl';temporal.write_text((ROOT/'src/shaders/gi_restir_temporal.hlsl').read_text().replace('"gi_evaluator_secondary.generated.hlsl"','"gi_auto_secondary.generated.hlsl"'))
+ stages.append(('Temporal',temporal,'cs_6_0','main'))
 arrays=[];manifest={}
 for name,source,target,entry in stages:
- binary=out/('gi-auto-'+name.lower()+'.dxil');command=[a.dxc,'-T',target,'-HV','2018','-O3','-WX','-I',str(ROOT/'src/shaders')]+(['-D','GI_HALF_RES=1'] if a.half_res else [])+(['-D','GI_UNGUIDED=1'] if a.unguided else [])+(['-D','GI_RAY_TMIN=%.5ff'%a.tmin] if a.tmin else [])+(['-D','GI_RAY_CLAMP_MEDIAN=1'] if a.median else [])+(['-D','GI_RAY_CLAMP_TRIM=1'] if a.trim else [])+[str(source),'-Fo',str(binary)]
+ binary=out/('gi-auto-'+name.lower()+'.dxil');command=[a.dxc,'-T',target,'-HV','2018','-O3','-WX','-I',str(ROOT/'src/shaders')]+(['-D','GI_HALF_RES=1'] if a.half_res else [])+(['-D','GI_UNGUIDED=1'] if a.unguided else [])+(['-D','GI_RAY_TMIN=%.5ff'%a.tmin] if a.tmin else [])+(['-D','GI_RAY_CLAMP_MEDIAN=1'] if a.median else [])+(['-D','GI_RAY_CLAMP_TRIM=1'] if a.trim else [])+(['-D','GI_RESTIR=1'] if name in ('RestirLighting','Temporal') else [])+[str(source),'-Fo',str(binary)]
  if entry:command+=['-E',entry]
  subprocess.run(command,check=True)
  if name=='Lighting' and a.r495:

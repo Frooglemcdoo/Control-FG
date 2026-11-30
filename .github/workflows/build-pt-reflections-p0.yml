@@ -20,6 +20,7 @@ on:
       - fix/r495-perf-4ray-tmin
       - fix/r495-perf-4ray-median
       - fix/r495-perf-4ray-trim
+      - fix/r495-perf-4ray-restir
       - fix/r495-perf-4ray-unguided
       - work/rr-restored-r489
       - work/gi-motion-capture-r484
@@ -948,9 +949,10 @@ jobs:
           if ($env:GITHUB_REF_NAME -like 'fix/r495-perf-*') {
             $baselineFlags+='--ray-clamp'; $baselineFlags+='6'
             if ($env:GITHUB_REF_NAME -like '*-half') { $baselineFlags+='--half-res' }
-            if ($env:GITHUB_REF_NAME -like '*-tmin' -or $env:GITHUB_REF_NAME -like '*-median' -or $env:GITHUB_REF_NAME -like '*-trim') { $baselineFlags+='--tmin'; $baselineFlags+='0.005' }
+            if ($env:GITHUB_REF_NAME -like '*-tmin' -or $env:GITHUB_REF_NAME -like '*-median' -or $env:GITHUB_REF_NAME -like '*-trim' -or $env:GITHUB_REF_NAME -like '*-restir') { $baselineFlags+='--tmin'; $baselineFlags+='0.005' }
             if ($env:GITHUB_REF_NAME -like '*-median') { $baselineFlags+='--median' }
             if ($env:GITHUB_REF_NAME -like '*-trim') { $baselineFlags+='--trim' }
+            if ($env:GITHUB_REF_NAME -like '*-restir') { $baselineFlags+='--trim'; $baselineFlags+='--restir' }
             if ($env:GITHUB_REF_NAME -like '*-unguided') { $baselineFlags+='--unguided' }
             Write-Host "R495_PERF flags=$baselineFlags"
           }
@@ -1427,6 +1429,7 @@ jobs:
           set "GI_DEFAULT_RAYS=2u"
           if "${{ startsWith(github.ref_name, 'fix/r495-perf-4ray-') }}"=="true" set "GI_DEFAULT_RAYS=4u"
           if "${{ startsWith(github.ref_name, 'fix/r495-perf-') }}"=="true" set "RENDER_FLAGS=%RENDER_FLAGS% /DCONTROL_GI_DEFAULT_RAYS=%GI_DEFAULT_RAYS% /DCONTROL_LEAN_RELEASE"
+          if "${{ endsWith(github.ref_name, '-restir') }}"=="true" set "RENDER_FLAGS=%RENDER_FLAGS% /DCONTROL_GI_RESTIR"
           cl /nologo /std:c++17 /EHsc /W4 /O2 /MT /LD /guard:cf /DCONTROL_RT_DIAGNOSTICS=0 /DCONTROL_RT_NATIVE_SELECTION=1 %RENDER_FLAGS% /DUNICODE /D_UNICODE /I "third_party\streamline\include" /Ibuild\dstorage-sdk\native\include src\probe.cpp /Fobuild\probe.obj /Febuild\dxgi.dll /link /DEF:src\dxgi.def /INCREMENTAL:NO /DYNAMICBASE /NXCOMPAT /GUARD:CF "%NRD_LIBRARY%" "%NRD_SHADER_BLOB%" bcrypt.lib wintrust.lib user32.lib gdi32.lib d3d12.lib d3dcompiler.lib
           if not "%errorlevel%"=="0" exit /b 1
           dumpbin /exports build\dxgi.dll > build\exports.txt
@@ -1436,7 +1439,7 @@ jobs:
         if: startsWith(github.ref_name, 'fix/r495-')
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.ref_name == 'fix/r495-motion-writer' && 'R495-bounded-capture-dll' || (github.ref_name == 'fix/r495-ray-clamp-k3' && 'R495-RayClamp-K3-dll' || github.ref_name == 'fix/r495-ray-clamp-k0' && 'R495-RayClamp-K0-dll' || github.ref_name == 'fix/r495-perf-half' && 'R495-Lean-2Ray-HalfRes-dll' || github.ref_name == 'fix/r495-perf-full' && 'R495-Lean-2Ray-FullRes-dll' || github.ref_name == 'fix/r495-perf-4ray-half' && 'R495-Lean-4Ray-HalfRes-dll' || github.ref_name == 'fix/r495-perf-4ray-full' && 'R495-Lean-4Ray-FullRes-dll' || github.ref_name == 'fix/r495-perf-4ray-probe' && 'R495-4Ray-K6-Probe-dll' || github.ref_name == 'fix/r495-perf-4ray-tmin' && 'R495-4Ray-K6-TMin-Probe-dll' || github.ref_name == 'fix/r495-perf-4ray-median' && 'R495-4Ray-K6-Median-dll' || github.ref_name == 'fix/r495-perf-4ray-trim' && 'R495-4Ray-K6-Trim3-dll' || github.ref_name == 'fix/r495-perf-4ray-unguided' && 'R495-4Ray-Unguided-dll' || 'R495-RayClamp-K6-dll') }}
+          name: ${{ github.ref_name == 'fix/r495-motion-writer' && 'R495-bounded-capture-dll' || (github.ref_name == 'fix/r495-ray-clamp-k3' && 'R495-RayClamp-K3-dll' || github.ref_name == 'fix/r495-ray-clamp-k0' && 'R495-RayClamp-K0-dll' || github.ref_name == 'fix/r495-perf-half' && 'R495-Lean-2Ray-HalfRes-dll' || github.ref_name == 'fix/r495-perf-full' && 'R495-Lean-2Ray-FullRes-dll' || github.ref_name == 'fix/r495-perf-4ray-half' && 'R495-Lean-4Ray-HalfRes-dll' || github.ref_name == 'fix/r495-perf-4ray-full' && 'R495-Lean-4Ray-FullRes-dll' || github.ref_name == 'fix/r495-perf-4ray-probe' && 'R495-4Ray-K6-Probe-dll' || github.ref_name == 'fix/r495-perf-4ray-tmin' && 'R495-4Ray-K6-TMin-Probe-dll' || github.ref_name == 'fix/r495-perf-4ray-median' && 'R495-4Ray-K6-Median-dll' || github.ref_name == 'fix/r495-perf-4ray-trim' && 'R495-4Ray-K6-Trim3-dll' || github.ref_name == 'fix/r495-perf-4ray-restir' && 'R497-4Ray-ReSTIR-Temporal-dll' || github.ref_name == 'fix/r495-perf-4ray-unguided' && 'R495-4Ray-Unguided-dll' || 'R495-RayClamp-K6-dll') }}
           path: build/dxgi.dll
           if-no-files-found: error
 
@@ -1724,6 +1727,7 @@ jobs:
           if ('${{ github.ref_name }}' -eq 'fix/r495-perf-4ray-tmin') { $name='ControlTOH-R495-4Ray-K6-TMin-Probe' }
           if ('${{ github.ref_name }}' -eq 'fix/r495-perf-4ray-median') { $name='ControlTOH-R495-4Ray-K6-Median' }
           if ('${{ github.ref_name }}' -eq 'fix/r495-perf-4ray-trim') { $name='ControlTOH-R495-4Ray-K6-Trim3' }
+          if ('${{ github.ref_name }}' -eq 'fix/r495-perf-4ray-restir') { $name='ControlTOH-R497-4Ray-ReSTIR-Temporal' }
           if ('${{ github.ref_name }}' -eq 'fix/r495-perf-4ray-unguided') { $name='ControlTOH-R495-4Ray-Unguided-K6' }
           Copy-Item ControlTOH-R425.zip "$name.zip"
           (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content "$name.sha256" -Encoding ascii

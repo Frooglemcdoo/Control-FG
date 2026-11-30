@@ -29,6 +29,15 @@ inline void Observe(ID3D12Device* device,const D3D12_COMPUTE_PIPELINE_STATE_DESC
   const std::array<D3D12_SHADER_BYTECODE,4> code={{{gi_auto_shader::kClear,sizeof(gi_auto_shader::kClear)},{gi_auto_shader::kClaim,sizeof(gi_auto_shader::kClaim)},{gi_auto_shader::kAccumulate,sizeof(gi_auto_shader::kAccumulate)},{gi_auto_shader::kFreeze,sizeof(gi_auto_shader::kFreeze)}}};
 #endif
   if(SUCCEEDED(hr))hr=bundle->builder.Initialize(device,code);
+#ifdef CONTROL_GI_RESTIR
+  if(SUCCEEDED(hr)){
+   // Optional: failure leaves the plain Trim3 Lighting path untouched.
+   HRESULT rh=bundle->restirLighting.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kRestirLighting,sizeof(gi_auto_shader::kRestirLighting)},false,true);
+   if(SUCCEEDED(rh))rh=bundle->temporal.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kTemporal,sizeof(gi_auto_shader::kTemporal)},false,true);
+   bundle->restirReady=SUCCEEDED(rh);
+   Log("GI_RESTIR ready=%u hr=0x%08lX",unsigned(bundle->restirReady),static_cast<unsigned long>(rh));
+  }
+#endif
   if(SUCCEEDED(hr)){const auto& s=bundle->evaluator.materialSampler;
    Log("GI_AUTO_R484 material_sampler static_known=%u register=5 space=1 filter=%u min_lod=%.9g max_lod=%.9g bias=%.9g address_u=%u address_v=%u max_anisotropy=%u",unsigned(bundle->evaluator.materialSamplerKnown),unsigned(s.Filter),double(s.MinLOD),double(s.MaxLOD),double(s.MipLODBias),unsigned(s.AddressU),unsigned(s.AddressV),s.MaxAnisotropy);}
 
