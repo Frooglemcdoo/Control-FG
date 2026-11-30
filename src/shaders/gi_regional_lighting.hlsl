@@ -41,6 +41,15 @@ static float gHalfHit=65504;
 bool GIHalfActive(uint2 p){const uint phase=selection.sampleFrame&3u;return (p.x&1u)==(phase&1u)&&(p.y&1u)==(phase>>1u);}
 #endif
 float GIRayMaxChannel(float3 c){return max(c.r,max(c.g,c.b));}
+#ifdef GI_RAY_SPREAD
+// Energy-preserving spread: light removed by the clamp is not discarded but
+// redistributed over similar receivers (depth/normal) in the 5x5 window, same
+// frame. Each source normalises its own weights so total energy is conserved.
+static float gSpreadDepth=0;
+static float3 gSpreadNormal=0;
+static float3 gClamped=0;
+static float3 gExcess=0;
+#endif
 #endif
 void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GIWorldGuideKey key) {
  bestTraining=(GIAutoTraining)0;
@@ -61,6 +70,9 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
  GIFrozenReceiver source=GIFrozenDecodeReceiver(id.xy,g_tGBuffer1.Load(int3(id.xy,0)),
   g_tLinearDepth.Load(int3(id.xy,0)).x,g_tClipDepth.Load(int3(id.xy,0)).x,giCB0);
  if(!source.valid){g_rwtDiffuseGIColorTarget[id.xy]=0;g_rwtHitInfo[id.xy]=65504;return;}
+#if defined(GI_RAY_CLAMP)&&defined(GI_RAY_SPREAD)
+ gSpreadDepth=asfloat(receiver.r1.w);gSpreadNormal=source.normal;
+#endif
 #ifdef GI_HALF_RES
  gHalfDepth=asfloat(receiver.r1.w);gHalfNormal=source.normal;
  if(!GIHalfActive(id.xy)){gHalfState=2;return;}
@@ -176,6 +188,16 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
 groupshared uint blockSlot[2], blockWinner[2], score[128];
 #ifdef GI_RAY_CLAMP
 groupshared float rayLevel[128];
+#ifdef GI_RAY_SPREAD
+groupshared float spreadDepth[128];
+groupshared float3 spreadNormal[128], spreadExcess[128];
+float GISpreadWeight(int dx,int dy,float z0,float3 n0,float z1,float3 n1){
+ const float rel=abs(z1-z0)/max(abs(z0),1e-4f);
+ const float wz=saturate(1.0f-rel*20.0f);
+ const float wn=pow(saturate(dot(n0,n1)),8.0f);
+ return exp(-0.5f*float(dx*dx+dy*dy))*wz*wn;
+}
+#endif
 #ifdef GI_HALF_RES
 #ifndef GI_RAY_CLAMP
 #error GI_HALF_RES requires GI_RAY_CLAMP (deferred GI target write)
@@ -271,10 +293,49 @@ void main(uint3 id:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
    const float m=GIRayMaxChannel(c);
    clamped+=(limit&&m>limitValue)?c*(limitValue/m):c;
   }
+#ifdef GI_RAY_SPREAD
+  gClamped=clamped;
+  {float3 unclamped=0;[loop]for(uint r=0;r<gRayCount;++r)unclamped+=gRayC[r]*gRayScale;gExcess=max(unclamped-clamped,0);}
+#else
   g_rwtDiffuseGIColorTarget[id.xy]=float4(clamped,1);
+#endif
 #ifdef GI_HALF_RES
   halfColor[lane]=clamped;
 #endif
+ }
+#endif
+#ifdef GI_RAY_SPREAD
+ {
+  const int lx=int(lane%8u),ly=int(lane/8u);
+  spreadDepth[lane]=gRayPending?gSpreadDepth:-1.0f;spreadNormal[lane]=gSpreadNormal;
+  GroupMemoryBarrierWithGroupSync();
+  // Pass 1: each source normalises its excess by the sum of its outgoing weights.
+  float3 norm=0;
+  if(gRayPending&&any(gExcess>0)){
+   float wSum=0;
+   [unroll]for(int dy=-2;dy<=2;++dy){[unroll]for(int dx=-2;dx<=2;++dx){
+    const int qx=lx+dx,qy=ly+dy;
+    if(qx<0||qx>=8||qy<0||qy>=16)continue;
+    const uint q=uint(qy*8+qx);
+    if(spreadDepth[q]<0)continue;
+    wSum+=GISpreadWeight(dx,dy,gSpreadDepth,gSpreadNormal,spreadDepth[q],spreadNormal[q]);
+   }}
+   norm=gExcess/max(wSum,1e-4f);
+  }
+  spreadExcess[lane]=norm;
+  GroupMemoryBarrierWithGroupSync();
+  // Pass 2: gather the share each neighbour sends here (weights are symmetric).
+  if(gRayPending){
+   float3 gathered=0;
+   [unroll]for(int dy=-2;dy<=2;++dy){[unroll]for(int dx=-2;dx<=2;++dx){
+    const int qx=lx+dx,qy=ly+dy;
+    if(qx<0||qx>=8||qy<0||qy>=16)continue;
+    const uint q=uint(qy*8+qx);
+    if(spreadDepth[q]<0||!any(spreadExcess[q]>0))continue;
+    gathered+=spreadExcess[q]*GISpreadWeight(dx,dy,spreadDepth[q],spreadNormal[q],gSpreadDepth,gSpreadNormal);
+   }}
+   g_rwtDiffuseGIColorTarget[id.xy]=float4(gClamped+gathered,1);
+  }
  }
 #endif
 #ifdef GI_HALF_RES
