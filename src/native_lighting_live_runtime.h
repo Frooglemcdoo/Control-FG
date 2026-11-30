@@ -522,6 +522,7 @@ inline void STDMETHODCALLTYPE SetHook(ID3D12GraphicsCommandList* list, ID3D12Pip
     if (alternate) alternate->Release();
     binding.Recorded();
 }
+#include "gi_ab_probe.h"
 inline void STDMETHODCALLTYPE ComputeDispatchHook(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z) {
     const auto hooks=Lookup(list);const auto original=hooks.dispatch;if(!original)return;
     if(gi_compute_hooks::Muted()){original(list,x,y,z);return;}
@@ -539,6 +540,8 @@ inline void STDMETHODCALLTYPE ComputeDispatchHook(ID3D12GraphicsCommandList* lis
     const bool replaced=autoReplaced||(frozen&&frozen(list,x,y,z))||gi_spot_trace::Dispatch(list,x,y,z);
     if(!replaced)original(list,x,y,z);
     if(autoReplaced)gi_auto_dispatch::Bypassed(true);
+    {UINT abMode=0,abBytes=sizeof(abMode);
+     if(SUCCEEDED(list->GetPrivateData(gi_evaluator::kMode,&abBytes,&abMode))&&abBytes==sizeof(abMode)&&abMode)gi_ab_probe::AfterEvaluator(list,autoReplaced);}
     performance::End(timing);
     rt_spot_capture_runtime::AfterCompute(list,x,y,z);
     if(!replaced)gi_owned_dispatch::After(list,x,y,z);

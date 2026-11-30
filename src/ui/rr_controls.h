@@ -110,6 +110,14 @@ inline DWORD WINAPI ThreadProc(LPVOID) noexcept {
    if(probeKey&&!probeHeld){probeVisible=!probeVisible;Log("GI_PROBE box_visible=%d",probeVisible?1:0);if(!probeVisible)gi_auto_box::Close();}
    probeHeld=probeKey;
    if(probeVisible&&game&&!gi_scene_capture::Enabled())gi_auto_box::Tick(game);}
+  // GI A/B probe: Alt+End captures 8 snapshots of the GI evaluator output inside the
+  // box (native or Owned, whichever is active). Alt+PageDown toggles Owned guiding.
+  {static bool abHeld=false,guideHeld=false;
+   const bool alt=foreground&&(GetAsyncKeyState(VK_MENU)&0x8000);
+   const bool abKey=alt&&(GetAsyncKeyState(VK_END)&0x8000),guideKey=alt&&(GetAsyncKeyState(VK_NEXT)&0x8000);
+   if(abKey&&!abHeld)gi_ab_probe::Request();
+   if(guideKey&&!guideHeld)gi_ab_probe::ToggleGuided();
+   abHeld=abKey;guideHeld=guideKey;}
   render_fps::Tick(game,now);
   if(!panel)continue;
   if(!foreground){Close(panel);continue;}
