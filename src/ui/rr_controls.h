@@ -113,14 +113,14 @@ inline DWORD WINAPI ThreadProc(LPVOID) noexcept {
   // R497: Alt+PageUp toggles ReSTIR GI live (off = Trim3).
   {static bool restirHeld=false;
    const bool restirKey=foreground&&(GetAsyncKeyState(VK_MENU)&0x8000)&&(GetAsyncKeyState(VK_PRIOR)&0x8000);
-   // R501: cycle all-candidates -> one-candidate -> off -> all-candidates.
+   // R504: cycle temporal+spatial -> spatial only (no history) -> off.
    if(restirKey&&!restirHeld){
     const bool on=gi_auto_capture::restir.load(),pick=gi_auto_capture::restirPickOnly.load();
     if(on&&!pick)gi_auto_capture::restirPickOnly.store(true);
     else if(on&&pick){gi_auto_capture::restir.store(false);gi_auto_capture::restirPickOnly.store(false);}
     else gi_auto_capture::restir.store(true);
     const bool on2=gi_auto_capture::restir.load(),pick2=gi_auto_capture::restirPickOnly.load();
-    Log("GI_RESTIR enabled=%u mode=%s",unsigned(on2),!on2?"off":(pick2?"one_candidate":"all_candidates"));
+    Log("GI_RESTIR enabled=%u mode=%s",unsigned(on2),!on2?"off":(pick2?"spatial_only":"temporal_spatial"));
    }
    restirHeld=restirKey;}
   render_fps::Tick(game,now);

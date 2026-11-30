@@ -80,7 +80,12 @@ uint GIRestirRun(uint3 id) {
  // Temporal candidate (R498): project this pixel's world position with our
  // own stored WorldToClip of frame-1, then search the 2x2 footprint for the
  // previous record on the same surface (closest depth within 5%).
- uint status=RS_OFFSCREEN;
+ uint status=RS_EMPTY;
+ // R504: bit 25 = no temporal history (spatial-only ReSTIR). Tests whether the
+ // remaining flicker comes from noise that persists across frames (RR expects
+ // fresh noise every frame).
+ if(!(trainingStepPacked&33554432u)){
+ status=RS_OFFSCREEN;
  const float2 invRes=asfloat(giCB0[1].zw);
  float4x4 prevWorldToClip;
  const bool haveProjection=GIRestirLoadProjection(frame-1u,trainingWidth,trainingHeight,prevWorldToClip);
@@ -145,6 +150,7 @@ uint GIRestirRun(uint3 id) {
   }
  }
  gLegacyAgree=legacyAgree;
+ }
 
  GIRestirSample next=pick;
  next.stamp=GIRestirStamp(frame);next.depth=depth;next.miss=cur.miss;next.M=M;

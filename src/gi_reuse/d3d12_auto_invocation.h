@@ -135,7 +135,7 @@ public:
     if(frames)Log("GI_RESTIR worst frame=%.0f no_current=%u invalid=%u offscreen=%u stamp=%u depth=%u empty=%u target_zero=%u merged=%u chosen=%u no_projection=%u legacy_agree=%u boiled=%u",
      worstFrame,worst[1],worst[2],worst[3],worst[4],worst[5],worst[6],worst[7],worst[8],worst[9],worst[10],worst[11],worst[12]);
     if(flickFrames)Log("GI_RESTIR flicker mode=%s frames=%u compared=%.3f mean_change=%.4f over20=%.4f over50=%.4f",
-     !gi_auto_capture::restir.load()?"off":(gi_auto_capture::restirPickOnly.load()?"one_candidate":"all_candidates"),
+     !gi_auto_capture::restir.load()?"off":(gi_auto_capture::restirPickOnly.load()?"spatial_only":"temporal_spatial"),
      flickFrames,flickCount/double(flickFrames)/double(width*height),flickSum/flickFrames,flickG20/flickFrames,flickG50/flickFrames);
     const D3D12_RANGE none{};b->statsReadback->Unmap(0,&none);
    }
@@ -165,14 +165,14 @@ public:
    if(!pipelines->restirLighting.Record(list,bindings,target,training.Get(),width,height,step,capacity,pixelBytes!=0,roiX,roiY,sceneAudit,textureMipOne_,false,motionBytes!=0,reservoirs))return false;
    // Lighting wrote the GI target and the initial reservoirs: make both visible.
    D3D12_RESOURCE_BARRIER all{};all.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;all.UAV.pResource=nullptr;list->ResourceBarrier(1,&all);
-   if(!pipelines->temporal.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,reservoirs)){
+   if(!pipelines->temporal.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,gi_auto_capture::restirPickOnly.load(),reservoirs)){
     static std::atomic<bool> told{false};if(!told.exchange(true))Log("GI_RESTIR temporal_record_failed=1");
    }else{
     RestirStats(list);
 #ifdef CONTROL_GI_RESTIR_SPATIAL
     // Temporal reservoirs (this frame's slot) complete before neighbours read them.
     D3D12_RESOURCE_BARRIER all2{};all2.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;all2.UAV.pResource=nullptr;list->ResourceBarrier(1,&all2);
-    if(!pipelines->spatial.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,gi_auto_capture::restirPickOnly.load(),reservoirs)){
+    if(!pipelines->spatial.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,reservoirs)){
      static std::atomic<bool> told{false};if(!told.exchange(true))Log("GI_RESTIR spatial_record_failed=1");
     }
 #endif
