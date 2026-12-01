@@ -116,9 +116,13 @@ inline DWORD WINAPI ThreadProc(LPVOID) noexcept {
    // R505: cycle 5 taps -> 10 taps -> 10 taps + strict filter -> off -> 5 taps.
    if(restirKey&&!restirHeld){
     const bool on=gi_auto_capture::restir.load();const unsigned v=gi_auto_capture::restirVariant.load();
+#ifdef CONTROL_GI_RESTIR_LEAN
+    (void)v;gi_auto_capture::restir.store(!on);
+#else
     if(!on){gi_auto_capture::restir.store(true);gi_auto_capture::restirVariant.store(0);}
     else if(v<2)gi_auto_capture::restirVariant.store(v+1);
     else gi_auto_capture::restir.store(false);
+#endif
     static const char* names[]={"spatial_5","spatial_10","spatial_10_strict"};
     const bool on2=gi_auto_capture::restir.load();
     Log("GI_RESTIR enabled=%u mode=%s",unsigned(on2),on2?names[gi_auto_capture::restirVariant.load()%3]:"off");

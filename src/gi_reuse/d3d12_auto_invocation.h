@@ -147,6 +147,7 @@ public:
   b->statsPending=true;b->statsFrame=frame;
  }
 #endif
+ bool restirTimed=false;
  bool Shade(ID3D12GraphicsCommandList4* list,const ComputeBindingSnapshot& bindings)noexcept {
   if(shaded||!pipelines)return false;
   PrepareProducer(list);
@@ -171,6 +172,7 @@ public:
    D3D12_RESOURCE_BARRIER all{};all.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;all.UAV.pResource=nullptr;list->ResourceBarrier(1,&all);
 #ifdef CONTROL_GI_RESTIR_LEAN
    // R506 lean: spatial only straight after Lighting (no temporal pass, no stats).
+   timing.Mark(list,6);restirTimed=true;
    if(!pipelines->spatial.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,reservoirs)){
     static std::atomic<bool> told{false};if(!told.exchange(true))Log("GI_RESTIR spatial_record_failed=1");
    }
@@ -202,7 +204,7 @@ public:
   barrier.Transition={training.Get(),D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE};list->ResourceBarrier(1,&barrier);
   timing.Mark(list,4);
   shaded=pipelines->builder.Record(list,training.Get(),capacity,cells.Get(),output.buffer.Get(),4096,output.frame,output.epoch,.5f,512,1,bindings);
-  timing.Mark(list,5);timing.Resolve(list,2,4);
+  timing.Mark(list,5);timing.Resolve(list,2,restirTimed?6:4);
   if(shaded&&audit){
    barrier.Transition={output.buffer.Get(),D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE};list->ResourceBarrier(1,&barrier);
    list->CopyBufferRegion(audit.Get(),0,output.buffer.Get(),0,GIAutoPublicationBytes);

@@ -8,6 +8,7 @@
 #include <d3d12.h>
 #include <dxgi1_6.h>
 #include <atomic>
+#include <algorithm>
 #include "diagnostic_activity.h"
 #include "rt_diagnostics_mode.h"
 #include <cstdarg>
@@ -853,8 +854,30 @@ static void NativeCpuPoll(unsigned long long present) noexcept;
 #ifdef CONTROL_GI_AUTO_TARGETS
 namespace gi_auto_runtime {inline void Collect() noexcept;}
 #endif
+// R508 frame pacing: present-to-present times, summarised every ~2 s, so
+// stutter shows up in the log (p99, max, hitches > 2x median) and can be
+// lined up with GI_RESTIR enabled= toggles by qpc.
+namespace control_pacing {
+inline LONGLONG last=0,windowStart=0,frequency=0;
+inline float samples[2048];inline unsigned count=0;
+inline void Present() noexcept {
+    LARGE_INTEGER q{};QueryPerformanceCounter(&q);
+    if(!frequency){LARGE_INTEGER f{};QueryPerformanceFrequency(&f);frequency=f.QuadPart;}
+    if(last&&count<2048)samples[count++]=float(double(q.QuadPart-last)*1000.0/double(frequency));
+    last=q.QuadPart;if(!windowStart)windowStart=q.QuadPart;
+    if(q.QuadPart-windowStart<2*frequency||count<16)return;
+    float sorted[2048];std::memcpy(sorted,samples,count*sizeof(float));std::sort(sorted,sorted+count);
+    double sum=0;for(unsigned i=0;i<count;++i)sum+=samples[i];
+    const float median=sorted[count/2],p99=sorted[(count*99)/100],worst=sorted[count-1];
+    unsigned hitches=0,big=0;for(unsigned i=0;i<count;++i){if(samples[i]>2.f*median)++hitches;if(samples[i]>50.f)++big;}
+    Log("FRAME_PACING frames=%u avg_ms=%.2f fps=%.1f p50_ms=%.2f p99_ms=%.2f max_ms=%.2f hitches_2x=%u over_50ms=%u",
+        count,sum/count,1000.0*count/sum,median,p99,worst,hitches,big);
+    count=0;windowStart=q.QuadPart;
+}
+}
 static void HookPresent() {
     control_gi_frames::Present();
+    control_pacing::Present();
     auto count = ++presentCount;
 #if defined(CONTROL_RT_OWNED_ASSEMBLY) && CONTROL_RT_DIAGNOSTICS
     RTPerformancePresent(count);

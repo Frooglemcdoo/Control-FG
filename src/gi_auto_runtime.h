@@ -55,6 +55,10 @@ inline void Collect()noexcept {
    std::array<double,3> ms{};
    if(owner->timing.ReadRetired(timingFrequency,ms))Log("GI_AUTO_R484 gpu_timing frame=%u rays=%u ray_ms=%.6f evaluator_ms=%.6f guide_ms=%.6f sampled_every=120 capture=0",owner->output.frame,owner->target.Selection().rayCount,ms[0],ms[1],ms[2]);
    else Log("GI_AUTO_R484 gpu_timing_read_failed frame=%u",owner->output.frame);
+#ifdef CONTROL_GI_RESTIR
+   double lightingMs=0,spatialMs=0;
+   if(owner->restirTimed&&owner->timing.ReadSplit(timingFrequency,lightingMs,spatialMs))Log("GI_RESTIR gpu_split frame=%u lighting_ms=%.3f spatial_ms=%.3f",owner->output.frame,lightingMs,spatialMs);
+#endif
   }
 #ifdef CONTROL_GI_REGIONAL
   if(owner->audit&&!owner->motionBytes){
