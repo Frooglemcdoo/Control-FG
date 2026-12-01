@@ -14,9 +14,9 @@
     var definitions = schema.options, protocol = schema.protocol;
     var nativeModel = null;
     var rowsByKey = Object.create(null), rowsById = Object.create(null);
-    var storageBusy = false, storageRestartIssued = false;
-    label("CFG_STORAGE_ENABLE", "Enabling DirectStorage requires restarting Control. Restart now? Progress since the last checkpoint will be lost.");
-    label("CFG_STORAGE_DISABLE", "Disabling DirectStorage requires restarting Control. Restart now? Progress since the last checkpoint will be lost.");
+    // R511: DirectStorage is a plain saved toggle that applies at the next
+    // launch. No confirm dialog, no automatic restart.
+    var storageStartup = null;
     function makeRows() {
         return definitions.map(function (definition, slot) {
             var key = "CFG_" + definition.localizationKey;
@@ -55,7 +55,7 @@
     }
     function refresh() {
         rows.forEach(function (row) {
-            row.m_bIsDisabled = (row.cfgDefinition.key === "DirectStorage" && (!cfg.storageSupported || storageBusy)) || (row.cfgDefinition.requires || []).some(function (dependency) {
+            row.m_bIsDisabled = (row.cfgDefinition.key === "DirectStorage" && !cfg.storageSupported) || (row.cfgDefinition.requires || []).some(function (dependency) {
                 var source = rowsByKey[dependency.key];
                 return !source || source.m_value !== dependency.value;
             }) || (row.cfgDefinition.nativeRequires || []).some(function (name) { return !nativeOptionEnabled(name); });
@@ -77,20 +77,16 @@
                 map.NO_WARNING_WHEN_DISABLED[r.m_strNameLocID] = true;
             });
             var engine = require("northlight/vendor/coherent"), original = engine.trigger;
-            engine.on("CFG_STORAGE_RESTART_READY", function () {
-                if (!storageBusy || storageRestartIssued) return;
-                storageRestartIssued = true;
-                original.call(engine, "OnExitClicked");
-            });
+            var storageRow = rowsByKey.DirectStorage, storageInfo = storageRow ? labels.CFG_STORAGE_INFO : "";
+            if (storageRow) storageStartup = storageRow.m_value;
             engine.on("CFG_STORAGE_SAVED", function () {
-                if (!storageBusy) return;
-                storageBusy = false;
-                label("CFG_STORAGE_INFO", "Saved. Automatic restart was not available, so the new DirectStorage setting applies the next time you start Control.");
+                if (!storageRow) return;
+                label("CFG_STORAGE_INFO", storageRow.m_value === storageStartup ? storageInfo :
+                    "Saved. DirectStorage will be " + (storageRow.m_value ? "on" : "off") + " the next time you start Control.");
                 mobx.runInAction(refresh);
             });
-            engine.on("CFG_STORAGE_RESTART_FAILED", function () {
-                storageBusy = false;
-                label("CFG_STORAGE_INFO", "Could not save the setting or prepare the restart. DirectStorage remains unchanged. Check that the complete mod package, including ControlTOH/Tools/ControlFG-Restart.exe, is installed.");
+            engine.on("CFG_STORAGE_FAILED", function () {
+                label("CFG_STORAGE_INFO", "Could not save the DirectStorage setting. It remains unchanged.");
                 mobx.runInAction(refresh);
             });
             var pending = Object.create(null), confirmed = Object.create(null);
@@ -177,14 +173,6 @@
                         value = selected.value;
                     }
                     if (row.cfgDefinition.type === "choice" ? !row.m_vecPossibleValues.some(function (v) { return v.m_value === value; }) : value < row.m_minValue || value > row.m_maxValue || (value - row.m_minValue) % row.m_valueStep !== 0) return;
-                    if (row.cfgDefinition.restartRequired) {
-                        // R510: a confirmed checkbox click always means "flip it",
-                        // whatever value the confirm dialog forwards.
-                        if (row.cfgDefinition.presentation === "checkbox") value = row.m_value ? 0 : 1;
-                        else if (value === row.m_value) return;
-                        if (storageBusy) return;
-                        storageBusy = true;
-                    }
                     pending[id].push(value);
                     mobx.runInAction(function () { row.m_value = value; refresh(); });
                 } else if (event === "OnGraphicsReset") {
@@ -231,10 +219,7 @@
             return result;
         },
         confirmProps: function (row) {
-            return row.cfgDefinition && row.cfgDefinition.restartRequired ? {
-                needsConfirm: true, useHold: false,
-                confirmLocId: row.m_value ? "CFG_STORAGE_DISABLE" : "CFG_STORAGE_ENABLE"
-            } : {};
+            return {}; // R511: no mod row uses the native confirm dialog.
         },
         slider: function (row) {
             var values = row.cfgDefinition.choices;

@@ -252,7 +252,7 @@
       "id": 10011,
       "localizationKey": "STORAGE",
       "label": "DirectStorage",
-      "description": "Use the improved texture streaming path. Select to enable or disable, then confirm to restart Control. Changes apply after restarting. Available on the verified Steam build.",
+      "description": "Use the improved texture streaming path. Changes apply the next time you start Control. Available on the verified Steam build.",
       "type": "choice",
       "default": 1,
       "choices": [

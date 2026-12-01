@@ -2,7 +2,6 @@
 #include <mutex>
 #include "texture_streaming_budget.h"
 #include "storage_startup_policy.h"
-#include "storage_restart.h"
 #include "rr_user_control.h"
 #include "pt_reflection_user_control.h"
 #include "rr_gi_sample_control.h"
@@ -36,8 +35,6 @@ static std::atomic<unsigned int> fgTextureStreamingBudgetMs{0};
 static std::atomic<bool> fgDirectStorageEnabled{true};
 static bool GetFGDirectStorageEnabled() noexcept {return fgDirectStorageEnabled.load();}
 static bool IsFGDirectStorageSupported() noexcept {return storage_startup_policy::supported;}
-static storage_restart::Pending fgStorageRestart;
-static bool fgStorageRestartPending=false;
 
 static unsigned int NormalizeFGTextureStreamingBudgetMs(unsigned int value) noexcept {
     return texture_streaming_budget::Normalize(value);
@@ -220,41 +217,19 @@ static void FGSettingsFlushSettingsIfDue(bool force = false) noexcept {
     if (FGSettingsSaveSettingsNow()) fgSettingsDirty = false;
 }
 
-// Invoked only by the native menu's confirmed restart action, under the settings lock.
-// R510: the saved preference no longer depends on the automatic restart. The
-// choice is written first; if the restart helper cannot be prepared the choice
-// stays saved and applies the next time Control starts.
-enum class FGStorageChange : unsigned { Failed=0, Restarting=1, SavedOnly=2 };
-static FGStorageChange FGSettingsRestartStorage(unsigned requested) noexcept {
-    if(requested>1||!IsFGDirectStorageSupported())return FGStorageChange::Failed;
+// R511: the menu saves the DirectStorage preference directly; it applies at
+// the next launch. No automatic restart (the helper path never worked live).
+static bool FGSettingsSetStoragePreference(unsigned requested) noexcept {
+    if(requested>1||!IsFGDirectStorageSupported())return false;
     const bool previous=GetFGDirectStorageEnabled();
-    if(previous==(requested!=0)){Log("STORAGE_RESTART_R258 unchanged=1 enabled=%u",requested);return FGStorageChange::SavedOnly;}
     fgDirectStorageEnabled=requested!=0;
     if(!FGSettingsSaveSettingsNow()){
         fgDirectStorageEnabled=previous;FGSettingsSaveSettingsNow();
-        Log("STORAGE_RESTART_R258 saved=0 enabled=%u path=%ls",requested,fgSettingsPath.c_str());return FGStorageChange::Failed;
+        Log("STORAGE_MENU_R511 saved=0 enabled=%u path=%ls",requested,fgSettingsPath.c_str());return false;
     }
     fgSettingsDirty=false;
-    Log("STORAGE_RESTART_R258 saved=1 enabled=%u path=%ls",requested,fgSettingsPath.c_str());
-    if(fgStorageRestartPending){Log("STORAGE_RESTART_R258 prepared=0 reason=already_pending");return FGStorageChange::SavedOnly;}
-    wchar_t exe[32768]{},directory[32768]{};
-    const auto count=GetModuleFileNameW(nullptr,exe,_countof(exe));
-    const auto dirCount=GetCurrentDirectoryW(_countof(directory),directory);
-    if(!count||count>=_countof(exe)||!dirCount||dirCount>=_countof(directory)){Log("STORAGE_RESTART_R258 prepared=0 reason=paths");return FGStorageChange::SavedOnly;}
-    const std::wstring path=exe;const auto slash=path.find_last_of(L"\\/");
-    if(slash==std::wstring::npos){Log("STORAGE_RESTART_R258 prepared=0 reason=exe_path");return FGStorageChange::SavedOnly;}
-    const std::wstring helper=path.substr(0,slash+1)+L"ControlTOH\\Tools\\ControlFG-Restart.exe";
-    const bool helperFound=GetFileAttributesW(helper.c_str())!=INVALID_FILE_ATTRIBUTES;
-    bool prepared=false;
-    try {prepared=helperFound&&storage_restart::Prepare(helper,path,directory,GetCommandLineW(),fgStorageRestart);}
-    catch(...){prepared=false;}
-    if(!prepared){
-        Log("STORAGE_RESTART_R258 prepared=0 reason=%s helper=%ls kept_saved=1",helperFound?"helper_not_ready":"helper_missing",helper.c_str());
-        return FGStorageChange::SavedOnly;
-    }
-    fgStorageRestartPending=true;
-    Log("STORAGE_RESTART_R258 prepared=1 enabled=%u wait_for_normal_exit=1",requested);
-    return FGStorageChange::Restarting;
+    Log("STORAGE_MENU_R511 saved=1 enabled=%u previous=%u applies=next_launch path=%ls",requested,unsigned(previous),fgSettingsPath.c_str());
+    return true;
 }
 
 static unsigned int FGSettingsDetectDisplayRefreshMilliHz(HWND game, const char** sourceOut) noexcept {

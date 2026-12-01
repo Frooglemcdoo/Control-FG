@@ -31,9 +31,7 @@ static bool storageEnabled=true,storageSupported=true,restartAllowed=true;
 static unsigned restartCalls=0;
 static bool GetFGDirectStorageEnabled(){return storageEnabled;}
 static bool IsFGDirectStorageSupported(){return storageSupported;}
-static bool helperAvailable=true;
-enum class FGStorageChange : unsigned { Failed=0, Restarting=1, SavedOnly=2 };
-static FGStorageChange FGSettingsRestartStorage(unsigned v){++restartCalls;if(!restartAllowed||v>1)return FGStorageChange::Failed;if(bool(v)==storageEnabled)return FGStorageChange::SavedOnly;storageEnabled=v!=0;return helperAvailable?FGStorageChange::Restarting:FGStorageChange::SavedOnly;}
+static bool FGSettingsSetStoragePreference(unsigned v){if(!storageSupported||v>1)return false;++restartCalls;if(!restartAllowed)return false;storageEnabled=v!=0;return true;}
 static void Log(const char*,...){}
 static unsigned maxMultiplier=6;
 static unsigned GetFGMaxSupportedMultiplier(){return maxMultiplier;}
@@ -151,17 +149,14 @@ int main(int argc,char** argv){
     // Restart-only setting: no generic write/reset, no exit-ready event on rejection.
     assert(!Apply(10011,0)&&storageEnabled);
     restartAllowed=false;EnumHook(model,10011,0);
-    assert(storageEnabled&&emitted.back()=="CFG_STORAGE_RESTART_FAILED");
+    assert(storageEnabled&&emitted.back()=="CFG_STORAGE_FAILED");
     restartAllowed=true;EnumHook(model,10011,0);
-    assert(!storageEnabled&&emitted.back()=="CFG_STORAGE_RESTART_READY");
+    assert(!storageEnabled&&emitted.back()=="CFG_STORAGE_SAVED");
     const auto restartBefore=restartCalls;EnumHook(model,10011,2);assert(restartCalls==restartBefore);
-    storageSupported=false;EnumHook(model,10011,1);assert(!storageEnabled&&restartCalls==restartBefore);
+    storageSupported=false;EnumHook(model,10011,1);assert(!storageEnabled&&emitted.back()=="CFG_STORAGE_FAILED");
     storageSupported=true;
     ResetHook(model);assert(!storageEnabled&&restartCalls==restartBefore);
-    EnumHook(model,10011,1);assert(storageEnabled&&emitted.back()=="CFG_STORAGE_RESTART_READY");
-    // R510: without the restart helper the choice is still saved.
-    helperAvailable=false;EnumHook(model,10011,0);assert(!storageEnabled&&emitted.back()=="CFG_STORAGE_SAVED");
-    helperAvailable=true;
+    EnumHook(model,10011,1);assert(storageEnabled&&emitted.back()=="CFG_STORAGE_SAVED");
     if(argc==2){
         rtx40=false;
         std::ifstream in(argv[1],std::ios::binary);

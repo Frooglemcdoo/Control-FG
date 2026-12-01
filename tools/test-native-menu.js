@@ -115,10 +115,7 @@ function exercise(rtx40) {
     assert.deepEqual(ordered.filter(row=>!row.cfgDefinition),native);
     const storage=byId[10011];
     assert.equal(storage.m_eDataType,0);
-    const button={props:menu.confirmProps(storage)};
-    button.props.event='OnBoolGraphicsPropertySet';button.props.eventArgs=[10011,false];
-    assert.equal(button.props.needsConfirm,true);assert.equal(button.props.useHold,false);
-    assert.equal(button.props.confirmLocId,'CFG_STORAGE_DISABLE');
+    assert.deepEqual(Object.keys(menu.confirmProps(storage)),[]); // R511: plain toggle, no confirm dialog.
     assert.equal(position('CFG_FPS'),position('MENU_OPTIONS_VSYNC')+1);
     assert.equal(position('CFG_CHARACTER'),position('MENU_OPTIONS_VOLUMETRIC_LIGHTING_QUALITY')+1);
     assert.equal(position('CFG_LIGHTING'),position('MENU_OPTIONS_RT_SPOT_CONTACT_SHADOW_QUALITY')+1);
@@ -126,19 +123,12 @@ function exercise(rtx40) {
     assert.equal(menu.order(rows).length,rows.length); // Missing native anchors retain all controls.
     assert.deepEqual(Object.keys(menu.confirmProps({})),[]); // Native checkboxes remain untouched.
     assert.equal(storage.m_value,1); // Creating/opening a native button cannot change the preference.
-    const beforeRestart=events.length;
-    handlers.CFG_STORAGE_RESTART_READY();assert.equal(events.length,beforeRestart); // Ignore unsolicited/duplicate ready.
-    engine.reject=true;
-    engine.trigger(button.props.event,...button.props.eventArgs);
-    handlers.CFG_STORAGE_RESTART_FAILED();assert.equal(storage.m_value,1);
-    assert.equal(storage.m_bIsDisabled,false);
-    engine.reject=false;
-    engine.trigger(button.props.event,...button.props.eventArgs);
-    assert.equal(storage.m_value,0);assert.equal(storage.m_bIsDisabled,true);
-    handlers.CFG_STORAGE_RESTART_READY();assert.equal(events.at(-1)[0],'OnExitClicked');
-    const afterRestart=events.length;handlers.CFG_STORAGE_RESTART_READY();assert.equal(events.length,afterRestart);
-    handlers.CFG_STORAGE_RESTART_FAILED(); // Simulate next view's non-busy state for rendering checks.
-    const enable=menu.confirmProps(storage);assert.equal(enable.confirmLocId,'CFG_STORAGE_ENABLE');
+    // R511: clicking saves through the normal property path; no exit is requested.
+    engine.trigger('OnBoolGraphicsPropertySet',10011,false);
+    assert.deepEqual(events.at(-1),['OnEnumGraphicsPropertySet',10011,0]);
+    assert.equal(storage.m_value,0);assert.equal(storage.m_bIsDisabled,false);
+    assert(!events.some(e=>e[0]==='OnExitClicked'));
+    handlers.CFG_STORAGE_SAVED();
     engine.trigger('OnGraphicsReset');assert.equal(storage.m_value,0); // Reset cannot silently change restart-only preference.
     config.storageSupported=false;menu.rows(requireModule,nativeModel);assert.equal(storage.m_bIsDisabled,true);
     config.storageSupported=true;menu.rows(requireModule,nativeModel);
@@ -191,7 +181,7 @@ if(process.argv[2] && process.argv[2] !== '--config') {
     const dsButton=ds.children[0],ssaoButton=ssao.children[0];
     assert.equal(ds.props.className,ssao.props.className);
     assert.equal(dsButton.props.className,ssaoButton.props.className);
-    assert.equal(dsButton.props.needsConfirm,true);assert.equal(ssaoButton.props.needsConfirm,undefined);
+    assert.equal(dsButton.props.needsConfirm,undefined);assert.equal(ssaoButton.props.needsConfirm,undefined);
     assert.equal(dsButton.children[1].props.className,'toggle');
     assert.equal(dsButton.children[1].children[0].props.id,ssaoButton.children[1].children[0].props.id);
 
