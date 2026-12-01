@@ -96,11 +96,14 @@ static void Dispatch(void* model, int id, int value, PropertyFn original) {
     if(id>=control_settings::kFirstId&&id<control_settings::kEndId) {
         std::lock_guard<std::recursive_mutex> lock(fgSettingsMutex);
         if(id==control_settings::Definition(control_settings::Key::DirectStorage).id){
-            const bool valid=fgNativeMenuReady.load()&&value>=0&&value<=1&&IsFGDirectStorageSupported();
+            const bool ready=fgNativeMenuReady.load(),supported=IsFGDirectStorageSupported();
+            const bool valid=ready&&value>=0&&value<=1&&supported;
+            Log("STORAGE_MENU_R510 received=1 value=%d menu_ready=%u supported=%u current=%u",value,unsigned(ready),unsigned(supported),unsigned(GetFGDirectStorageEnabled()));
             if(valid)originalSave(model);
-            const bool ok=valid&&FGSettingsRestartStorage(static_cast<unsigned>(value));
+            const FGStorageChange change=valid?FGSettingsRestartStorage(static_cast<unsigned>(value)):FGStorageChange::Failed;
+            const bool ok=change!=FGStorageChange::Failed;
             Notify(model,id,ok);
-            Emit(model,ok?"CFG_STORAGE_RESTART_READY":"CFG_STORAGE_RESTART_FAILED");
+            Emit(model,change==FGStorageChange::Restarting?"CFG_STORAGE_RESTART_READY":ok?"CFG_STORAGE_SAVED":"CFG_STORAGE_RESTART_FAILED");
             return;
         }
         const bool ok = fgNativeMenuReady.load() && Apply(id,value);

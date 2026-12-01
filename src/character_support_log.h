@@ -17,6 +17,7 @@ inline bool IsLifecycleEvent(const char* format) noexcept {
         // R509: DirectStorage install, status (5 s), latency and failures.
         "DIRECTSTORAGE_R258", "DIRECTSTORAGE_R258_INIT", "DIRECTSTORAGE_R258_STATUS", "DIRECTSTORAGE_R258_LATENCY",
         "DIRECTSTORAGE_R258_PUBLICATION", "DIRECTSTORAGE_R258_PREWARM", "DIRECTSTORAGE_R230_STATUS",
+        "STORAGE_RESTART_R258", "STORAGE_MENU_R510", "NATIVE_MENU_HANDSHAKE",
         "GI_TOGGLE_R308",
         "GI_RAYS_R439",
         "GI_COST_R440A",

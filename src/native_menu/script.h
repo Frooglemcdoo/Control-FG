@@ -85,6 +85,12 @@ static constexpr char kNativeMenuScript[] = R"CFGJS(window.__controlFGSchema={"p
                 storageRestartIssued = true;
                 original.call(engine, "OnExitClicked");
             });
+            engine.on("CFG_STORAGE_SAVED", function () {
+                if (!storageBusy) return;
+                storageBusy = false;
+                label("CFG_STORAGE_INFO", "Saved. Automatic restart was not available, so the new DirectStorage setting applies the next time you start Control.");
+                mobx.runInAction(refresh);
+            });
             engine.on("CFG_STORAGE_RESTART_FAILED", function () {
                 storageBusy = false;
                 label("CFG_STORAGE_INFO", "Could not save the setting or prepare the restart. DirectStorage remains unchanged. Check that the complete mod package, including ControlTOH/Tools/ControlFG-Restart.exe, is installed.");
@@ -175,7 +181,11 @@ static constexpr char kNativeMenuScript[] = R"CFGJS(window.__controlFGSchema={"p
                     }
                     if (row.cfgDefinition.type === "choice" ? !row.m_vecPossibleValues.some(function (v) { return v.m_value === value; }) : value < row.m_minValue || value > row.m_maxValue || (value - row.m_minValue) % row.m_valueStep !== 0) return;
                     if (row.cfgDefinition.restartRequired) {
-                        if (value === row.m_value) return;
+                        // R510: a confirmed checkbox click always means "flip it",
+                        // whatever value the confirm dialog forwards.
+                        if (row.cfgDefinition.presentation === "checkbox") value = row.m_value ? 0 : 1;
+                        else if (value === row.m_value) return;
+                        if (storageBusy) return;
                         storageBusy = true;
                     }
                     pending[id].push(value);
