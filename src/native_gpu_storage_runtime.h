@@ -162,7 +162,7 @@ inline bool RequestLevelHook(void* texture,int level){
 }
 inline native_texture_upgrade::Patch upgradePatch;
 inline bool InstallUpgrade(){
-    if(!storage_startup_policy::EnvironmentFlag("CONTROLFG_TEXTURE_UPGRADE_GATE",true))return false;
+    if(!storage_startup_policy::EnvironmentFlag("CONTROLFG_TEXTURE_UPGRADE_GATE",false))return false;
     if(!upgradePatch.Prepare(renderer+0x15aa90)||!upgradePatch.Exchange(true)){
         Log("TEXTURE_UPGRADE_R258 installed=0 reason=site_or_exchange");return false;
     }

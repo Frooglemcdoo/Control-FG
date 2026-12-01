@@ -17,7 +17,11 @@ inline bool EnvironmentFlag(const char* name,bool fallback) noexcept {
 struct Settings {float budget;int slices;};
 inline Settings Resolve(unsigned requested,bool installed,int pinned) noexcept {
     requested=texture_streaming_budget::Normalize(requested);
-    return {requested?static_cast<float>(requested):installed?4.0f:1.0f,
-        pinned?pinned:(requested||installed?16:8)};
+    // R517: DirectStorage no longer changes the game's streaming policy. The
+    // automatic budget stays at the game's 1 ms and 8 partitions either way,
+    // so DirectStorage On/Off differ only in how texture bytes are loaded.
+    (void)installed;
+    return {requested?static_cast<float>(requested):1.0f,
+        pinned?pinned:(requested?16:8)};
 }
 }

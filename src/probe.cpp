@@ -1655,9 +1655,9 @@ static BOOL CALLBACK Configure(PINIT_ONCE, PVOID, PVOID*) noexcept {
             unsigned(GetFGDirectStorageEnabled()),unsigned(storage_startup_policy::active));
         if(!steamTarget)Log("DIRECTSTORAGE_R258 disabled=unvalidated_storefront");
         Log("DIRECTSTORAGE_R258_INSTALL ready=%u",unsigned(storage_startup_policy::active));
-        Log("STREAMING_R229_INSTALL ready=%u",unsigned(steamTarget&&native_streaming_policy::Install(renderer,storage_startup_policy::active)));
+        Log("STREAMING_R229_INSTALL ready=%u",unsigned(steamTarget&&native_streaming_policy::Install(renderer,false)));
         Log("STORAGE_DEFAULTS_R258 active=%u automatic_budget_ms=%u pinned_slices=%d latency=%u publication=%u asset_trace=%u cpu_timing=%u",
-            unsigned(storage_startup_policy::active),storage_startup_policy::active?4u:1u,storage_startup_policy::pinnedSlices,
+            unsigned(storage_startup_policy::active),1u,storage_startup_policy::pinnedSlices,
             unsigned(native_gpu_storage::traceLatency),unsigned(native_gpu_storage::publicationInstalled),unsigned(native_gpu_storage::assetTraceEnabled),unsigned(native_cpu::installed));
         const bool guideInputsReady = RRGuideInitializeInputs(d3d);
         const unsigned int rrObserverHooks = InstallRRObservationHooks(renderer,d3d);
