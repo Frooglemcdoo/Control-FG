@@ -28,7 +28,8 @@ inline void Refresh(HWND panel) noexcept {
  SetWindowTextW(GetDlgItem(panel,6),L"PACKAGE CAPTURE");
  { // R524: spotlight shadow ray aim (projection cone apex vs light emitter)
   const auto mode=LiveSelection::GetMode(selection.Read());
-  SetWindowTextW(GetDlgItem(panel,7),!IsNativeBlend(mode)?L"SPOT RAYS: N/A":UsesNativeBlendProjection(mode)?L"SPOT RAYS: PROJECTION":L"SPOT RAYS: EMITTER");
+  const bool mixed=UsesNativeBlendProjection(mode)&&spotMixedReady.load(std::memory_order_acquire)&&spotMixedRays.load(std::memory_order_relaxed);
+  SetWindowTextW(GetDlgItem(panel,7),!IsNativeBlend(mode)?L"SPOT RAYS: N/A":mixed?L"SPOT RAYS: MIXED":UsesNativeBlendProjection(mode)?L"SPOT RAYS: PROJECTION":L"SPOT RAYS: EMITTER");
  }
  SetWindowTextW(GetDlgItem(panel,9),control_rr::RRUserLabel());
  SetWindowTextW(GetDlgItem(panel,10),gi_scene_capture::Motion()?(control_rr_capture_ui::state.load()==control_rr_capture_ui::State::Idle?L"Ready to capture motion.":control_rr_capture_ui::detail.load()):L"Capture requires the fresh-capture launcher.");
@@ -76,9 +77,16 @@ inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp)
   else if(id==5)Capture(window);
   else if(id==6)Package(window);
   else if(id==7){const auto mode=LiveSelection::GetMode(selection.Read());
-   if(IsNativeBlend(mode)){const bool projection=!UsesNativeBlendProjection(mode);
-    const bool ok=SelectMode(NativeBlendMode(NativeBlendMapGuard(mode),projection));
-    Log("SPOT_RAYS_R524 target=%s applied=%u",projection?"projection":"emitter",unsigned(ok));}}
+   // R525 cycle: MIXED -> EMITTER -> PROJECTION -> MIXED (PROJECTION <-> EMITTER without the mixed shader).
+   if(IsNativeBlend(mode)){const bool mixedReady=spotMixedReady.load(std::memory_order_acquire);
+    const bool isProjection=UsesNativeBlendProjection(mode);
+    const bool isMixed=isProjection&&mixedReady&&spotMixedRays.load(std::memory_order_relaxed);
+    const char* target="emitter";bool ok=true;
+    if(isMixed)ok=SelectMode(NativeBlendMode(NativeBlendMapGuard(mode),false));
+    else if(isProjection&&mixedReady){spotMixedRays.store(true,std::memory_order_relaxed);target="mixed";}
+    else if(isProjection)ok=SelectMode(NativeBlendMode(NativeBlendMapGuard(mode),false));
+    else{spotMixedRays.store(false,std::memory_order_relaxed);ok=SelectMode(NativeBlendMode(NativeBlendMapGuard(mode),true));target="projection";}
+    Log("SPOT_RAYS_R525 target=%s applied=%u mixed_ready=%u",target,unsigned(ok),unsigned(mixedReady));}}
   Refresh(window);return 0;
  }
  if(message==WM_CTLCOLORSTATIC){SetTextColor(reinterpret_cast<HDC>(wp),RGB(240,240,240));SetBkColor(reinterpret_cast<HDC>(wp),RGB(24,24,24));return reinterpret_cast<LRESULT>(GetStockObject(DKGRAY_BRUSH));}

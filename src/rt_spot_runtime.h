@@ -7,6 +7,12 @@ namespace rt_spot_runtime {
 #include "../build/rt_spot_shadow_isolation.h"
 #include "../build/rt_spot_authored_clip.h"
 #include "../build/rt_spot_projection.h"
+#if __has_include("../build/rt_spot_mixed.h")
+#include "../build/rt_spot_mixed.h"
+#else
+inline constexpr bool kSpotMixedBuilt=false;
+static const unsigned char kSpotMixedShader[1]={0};
+#endif
 #include "../build/rt_spot_blocker.h"
 #include "../build/rt_spot_hit_position.h"
 #include "../build/rt_spot_band_colors.h"
@@ -104,7 +110,7 @@ struct Pass {
     bool requested = false, raySeen = false, fullRay = false, reset = false, composed = false;
 };
 inline constexpr UINT kRayRecordStride = D3D12_RAYTRACING_SHADER_TABLE_BYTE_ALIGNMENT;
-inline constexpr unsigned kOptionalRayCount = 5; // X/Y/Z, authored clip, optional projection origin.
+inline constexpr unsigned kOptionalRayCount = 6; // X/Y/Z, authored clip, optional projection origin, optional mixed.
 inline constexpr UINT kRayRecordBufferSize = (3 + kOptionalRayCount) * kRayRecordStride;
 inline constexpr UINT RayRecordOffset(Mode mode) noexcept {
     if (mode==Mode::RoomProjectionOrigin || UsesNativeBlendProjection(mode)) return 7*kRayRecordStride;
@@ -116,9 +122,18 @@ inline constexpr UINT RayRecordOffset(Mode mode) noexcept {
 inline constexpr bool RayRecordFits(Mode mode, UINT64 bytes) noexcept {
     return RayRecordOffset(mode)+D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES<=bytes;
 }
+inline constexpr UINT kMixedRayRecordOffset = 8 * kRayRecordStride;
+// R525: projection Native Blend modes route to the mixed raygen when it is
+// built, accepted by the driver and chosen in the SPOT RAYS panel button.
+inline bool UsesMixedRays(Mode mode) noexcept {
+    return UsesNativeBlendProjection(mode) && spotMixedReady.load(std::memory_order_acquire) && spotMixedRays.load(std::memory_order_relaxed);
+}
+inline UINT ActiveRayRecordOffset(Mode mode) noexcept { return UsesMixedRays(mode) ? kMixedRayRecordOffset : RayRecordOffset(mode); }
+inline bool ActiveRayRecordFits(Mode mode, UINT64 bytes) noexcept { return ActiveRayRecordOffset(mode)+D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES<=bytes; }
 inline thread_local Pass* active = nullptr;
 inline thread_local bool previousFull = false;
 inline thread_local Mode previousMode = Mode::Native;
+inline thread_local bool previousMixed = false;
 // Requested mode alone is insufficient: fallback passes must retain RR's policy.
 inline bool NeedsNativeShadowFiltering() noexcept {
     return active && active->fullRay;
@@ -426,9 +441,10 @@ inline ID3D12PipelineState* SelectCompute(ID3D12PipelineState* native) noexcept 
     }
     return alternate;
 }
-inline HRESULT CreateAugmentedInternal(ID3D12Device5* device, const D3D12_STATE_OBJECT_DESC* desc, REFIID iid, void** out, bool blocker, bool position=true, bool projection=true) {
+inline HRESULT CreateAugmentedInternal(ID3D12Device5* device, const D3D12_STATE_OBJECT_DESC* desc, REFIID iid, void** out, bool blocker, bool position=true, bool projection=true, bool mixed=kSpotMixedBuilt) {
     projection=projection&&position;
-    const unsigned optionalCount=position?(projection?kOptionalRayCount:kOptionalRayCount-1):0;
+    mixed=mixed&&projection&&kSpotMixedBuilt;
+    const unsigned optionalCount=position?(projection?(mixed?kOptionalRayCount:kOptionalRayCount-1):kOptionalRayCount-2):0;
     using Microsoft::WRL::ComPtr;
     auto original = rt_shadow_capture::originalState;
     if (!desc || desc->Type != D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE || !filesReady)
@@ -450,7 +466,7 @@ inline HRESULT CreateAugmentedInternal(ID3D12Device5* device, const D3D12_STATE_
     try {
         std::vector<D3D12_STATE_SUBOBJECT> objects(desc->pSubobjects,desc->pSubobjects+desc->NumSubobjects);
         objects.reserve(desc->NumSubobjects+3+kOptionalRayCount);
-        constexpr LPCWSTR optionalRayNames[]={L"controlHitXRayGeneration",L"controlHitYRayGeneration",L"controlHitZRayGeneration",L"controlAuthoredClipRayGeneration",L"controlProjectionRayGeneration"};
+        constexpr LPCWSTR optionalRayNames[]={L"controlHitXRayGeneration",L"controlHitYRayGeneration",L"controlHitZRayGeneration",L"controlAuthoredClipRayGeneration",L"controlProjectionRayGeneration",L"controlMixedRayGeneration"};
         std::vector<D3D12_SUBOBJECT_TO_EXPORTS_ASSOCIATION> associations(desc->NumSubobjects);
         std::vector<std::vector<LPCWSTR>> names(desc->NumSubobjects);
         for (UINT i=0;i<desc->NumSubobjects;++i) if (objects[i].Type == D3D12_STATE_SUBOBJECT_TYPE_SUBOBJECT_TO_EXPORTS_ASSOCIATION) {
@@ -482,7 +498,7 @@ inline HRESULT CreateAugmentedInternal(ID3D12Device5* device, const D3D12_STATE_
         D3D12_EXPORT_DESC blockerExport{L"controlBlockerSpotRayGeneration",L"spotRayGeneration",D3D12_EXPORT_FLAG_NONE};
         D3D12_DXIL_LIBRARY_DESC blockerLibrary{{kSpotBlockerShader,sizeof(kSpotBlockerShader)},1,&blockerExport};
         if (blocker) objects.push_back({D3D12_STATE_SUBOBJECT_TYPE_DXIL_LIBRARY,&blockerLibrary});
-        const D3D12_SHADER_BYTECODE optionalRayBytes[]={{kSpotHitXShader,sizeof(kSpotHitXShader)},{kSpotHitYShader,sizeof(kSpotHitYShader)},{kSpotHitZShader,sizeof(kSpotHitZShader)},{kSpotAuthoredClipShader,sizeof(kSpotAuthoredClipShader)},{kSpotProjectionShader,sizeof(kSpotProjectionShader)}};
+        const D3D12_SHADER_BYTECODE optionalRayBytes[]={{kSpotHitXShader,sizeof(kSpotHitXShader)},{kSpotHitYShader,sizeof(kSpotHitYShader)},{kSpotHitZShader,sizeof(kSpotHitZShader)},{kSpotAuthoredClipShader,sizeof(kSpotAuthoredClipShader)},{kSpotProjectionShader,sizeof(kSpotProjectionShader)},{kSpotMixedShader,sizeof(kSpotMixedShader)}};
         static_assert(sizeof(optionalRayNames)/sizeof(*optionalRayNames)==kOptionalRayCount);
         static_assert(sizeof(optionalRayBytes)/sizeof(*optionalRayBytes)==kOptionalRayCount);
         D3D12_EXPORT_DESC optionalRayExports[kOptionalRayCount]{};
@@ -494,10 +510,15 @@ inline HRESULT CreateAugmentedInternal(ID3D12Device5* device, const D3D12_STATE_
         }
         auto custom = *desc; custom.NumSubobjects=static_cast<UINT>(objects.size()); custom.pSubobjects=objects.data();
         HRESULT hr=original(device,&custom,iid,out);
+        if(FAILED(hr)&&mixed){
+            spotMixedReady.store(false,std::memory_order_release);
+            Trace("rt_spot_mixed unavailable=1 hr=0x%08lX projection_retry=1",static_cast<unsigned long>(hr));
+            return CreateAugmentedInternal(device,desc,iid,out,blocker,position,true,false);
+        }
         if(FAILED(hr)&&projection){
             spotProjectionReady.store(false,std::memory_order_release);
             Trace("rt_spot_projection unavailable=1 hr=0x%08lX accepted_shadow_retry=1",static_cast<unsigned long>(hr));
-            return CreateAugmentedInternal(device,desc,iid,out,blocker,position,false);
+            return CreateAugmentedInternal(device,desc,iid,out,blocker,position,false,false);
         }
         if(FAILED(hr)&&position){
             spotHitPositionReady.store(false,std::memory_order_release);spotAuthoredClipReady.store(false,std::memory_order_release);
@@ -545,6 +566,8 @@ inline HRESULT CreateAugmentedInternal(ID3D12Device5* device, const D3D12_STATE_
             prepared=state->SetPrivateDataInterface(kRecord,record.Get());
         }
         spotProjectionReady.store(SUCCEEDED(prepared)&&optionalRaysAvailable&&projection,std::memory_order_release);
+        spotMixedReady.store(SUCCEEDED(prepared)&&optionalRaysAvailable&&mixed,std::memory_order_release);
+        Trace("rt_spot_mixed ready=%u built=%u record_offset=%u rule=emitter_first_projection_past_apex",unsigned(SUCCEEDED(prepared)&&optionalRaysAvailable&&mixed),unsigned(kSpotMixedBuilt),kMixedRayRecordOffset);
         spotAuthoredClipReady.store(SUCCEEDED(prepared)&&optionalRaysAvailable,std::memory_order_release);
         Trace("rt_spot_authored_clip ready=%u record_offset=384 per_light_plane=1 receiver_origin_preserved=1 extra_rays=0",unsigned(SUCCEEDED(prepared)&&optionalRaysAvailable));
         spotHitPositionReady.store(SUCCEEDED(prepared)&&optionalRaysAvailable,std::memory_order_release);
@@ -555,7 +578,8 @@ inline HRESULT CreateAugmentedInternal(ID3D12Device5* device, const D3D12_STATE_
         RefreshReady();Trace("rt_spot_state ready=%u native_exports_retained=1 variant=%s replacement=R97_center_probe_with_R94_baseline spot_samples=4 point_samples=1",unsigned(SUCCEEDED(prepared)),variantName);
         return hr;
     } catch (...) {
-        if(projection){spotProjectionReady.store(false,std::memory_order_release);return CreateAugmentedInternal(device,desc,iid,out,blocker,position,false);}
+        if(mixed){spotMixedReady.store(false,std::memory_order_release);return CreateAugmentedInternal(device,desc,iid,out,blocker,position,true,false);}
+        if(projection){spotProjectionReady.store(false,std::memory_order_release);return CreateAugmentedInternal(device,desc,iid,out,blocker,position,false,false);}
         if(position){spotHitPositionReady.store(false,std::memory_order_release);spotAuthoredClipReady.store(false,std::memory_order_release);return CreateAugmentedInternal(device,desc,iid,out,blocker,false);}
         if (blocker) {
             spotBlockerReady.store(false,std::memory_order_release);
@@ -582,11 +606,13 @@ inline bool Dispatch(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RAYS_
     if (FAILED(found) || !record) {state->Release();return false;}
     active->raySeen=true;
     active->fullRay=active->requested && desc->Depth==1 && desc->RayGenerationShaderRecord.SizeInBytes==32 &&
-        RayRecordFits(active->mode,record->GetDesc().Width);
-    active->reset=previousFull!=active->fullRay || previousMode!=active->mode;
+        ActiveRayRecordFits(active->mode,record->GetDesc().Width);
+    const bool mixedNow=UsesMixedRays(active->mode);
+    active->reset=previousFull!=active->fullRay || previousMode!=active->mode || previousMixed!=mixedNow;
+    previousMixed=mixedNow;
     if (active->fullRay) {
-        if (active->reset) Trace("rt_spot_ray_route mode=%s record_offset=%u blocker_bands=%u raw=%u gpu_confirmed=0",ModeName(active->mode),RayRecordOffset(active->mode),unsigned(active->mode==Mode::RoomBlocker),unsigned(UsesRawSpotVisibility(active->mode)));
-        auto custom=*desc;custom.RayGenerationShaderRecord={record->GetGPUVirtualAddress() + RayRecordOffset(active->mode),32};
+        if (active->reset) Trace("rt_spot_ray_route mode=%s record_offset=%u blocker_bands=%u raw=%u gpu_confirmed=0",ModeName(active->mode),ActiveRayRecordOffset(active->mode),unsigned(active->mode==Mode::RoomBlocker),unsigned(UsesRawSpotVisibility(active->mode)));
+        auto custom=*desc;custom.RayGenerationShaderRecord={record->GetGPUVirtualAddress() + ActiveRayRecordOffset(active->mode),32};
         settings_check::Record(settings_check::EnhancedShadowRays);
         rt_shadow_capture::Lookup(list).dispatch(list,&custom);
         if(SupportsLightContextCapture(active->mode))rt_spot_capture_runtime::Record(list,state,desc);

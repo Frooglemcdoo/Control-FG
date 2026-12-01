@@ -74,6 +74,9 @@ inline bool BypassesRR(Mode mode) noexcept {
 inline std::atomic<bool> nativeBlendReady{false}, nativeBlendLegacyReady{false};
 inline std::atomic<bool> mapProbeReady{false};
 inline std::atomic<bool> spotProjectionReady{false};
+// R525: mixed spot rays (emitter first, projection fallback past the cone apex).
+// spotMixedRays is the SPOT RAYS panel choice; it only routes when the shader is ready.
+inline std::atomic<bool> spotMixedReady{false}, spotMixedRays{true};
 inline std::atomic<bool> spotBandColorsReady{false}, spotHitPositionReady{false}, spotAuthoredClipReady{false};
 inline bool NeedsIsolationProducer(Mode mode) noexcept {
     return mode==Mode::RoomScreenOcclusionOff || UsesDirectSurfaceNormals(mode) || mode==Mode::RoomLocalMapsOff;
