@@ -323,6 +323,34 @@
       "group": "quality"
     },
     {
+      "key": "TextureSharpening",
+      "id": 10015,
+      "localizationKey": "TEXSHARP",
+      "label": "Texture Sharpening",
+      "description": "Lets the game load higher-detail texture versions as soon as it wants them, instead of only for its top-priority textures. While Loading does this during texture bursts and loading screens only; Always does it all the time (sharpest, can cost frame rate from extra reloading). Off is the game's own behaviour. Needs DirectStorage. Applies immediately.",
+      "type": "choice",
+      "default": 1,
+      "choices": [
+        {
+          "value": 0,
+          "label": "Off"
+        },
+        {
+          "value": 1,
+          "label": "While Loading"
+        },
+        {
+          "value": 2,
+          "label": "Always"
+        }
+      ],
+      "storage": {
+        "section": "Experimental",
+        "key": "TextureSharpening"
+      },
+      "group": "quality"
+    },
+    {
       "key": "VideoMemoryMonitor",
       "id": 10009,
       "localizationKey": "VRAM",

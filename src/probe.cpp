@@ -1178,9 +1178,9 @@ inline bool Set(float ms) noexcept {
 }
 inline void Present() noexcept {
     if(!native_gpu_storage::available.load(std::memory_order_relaxed))return;
-    if(GetFGTextureStreamingBudgetMs()!=0){ // explicit menu value: leave the budget alone
-        if(mode!=Mode::Base){native_gpu_storage::SetUpgrades(false);mode=Mode::Base;}
-        applied=0;return;
+    const unsigned sharpening=GetFGTextureSharpening(); // R520 menu: 0 off, 1 while loading, 2 always
+    if(GetFGTextureStreamingBudgetMs()!=0){ // explicit menu budget: leave the budget alone
+        native_gpu_storage::SetUpgrades(sharpening==2);mode=Mode::Base;applied=0;return;
     }
     LARGE_INTEGER q{};QueryPerformanceCounter(&q);const LONGLONG now=q.QuadPart;
     if(!frequency){LARGE_INTEGER f{};QueryPerformanceFrequency(&f);frequency=f.QuadPart;windowStart=reportStart=now;}
@@ -1202,14 +1202,15 @@ inline void Present() noexcept {
     else if(now<burstUntil&&now>=cooldownUntil)next=Mode::Boost;
     if(next==Mode::Boost&&mode!=Mode::Boost){boostStart=now;++boosts;}
     if(next==Mode::Boost&&now-boostStart>=6*frequency){next=Mode::Base;cooldownUntil=now+3*frequency;}
-    const bool upgrades=next==Mode::Heavy||(next==Mode::Boost&&now-boostStart<3*frequency);
+    // R520: While Loading keeps sharpening on for the whole burst/heavy window.
+    const bool upgrades=sharpening==2||(sharpening==1&&next!=Mode::Base);
     Set(next==Mode::Heavy?kHeavyMs:next==Mode::Boost?kBoostMs:kBaseMs);
     native_gpu_storage::SetUpgrades(upgrades);
     mode=next;
     ++frames;if(mode==Mode::Boost)++boostFrames;if(mode==Mode::Heavy)++heavyFrames;if(upgrades)++upgradeFrames;
     if(now-reportStart>=10*frequency){
-        Log("STREAMING_ADAPTIVE_R519 window_s=10 frames=%llu boost_frames=%llu heavy_frames=%llu upgrade_frames=%llu boosts=%u requests=%llu max_backlog=%u base_ms=1 boost_ms=4 heavy_ms=8",
-            frames,boostFrames,heavyFrames,upgradeFrames,boosts,requests,maxBacklog);
+        Log("STREAMING_ADAPTIVE_R519 window_s=10 frames=%llu boost_frames=%llu heavy_frames=%llu upgrade_frames=%llu boosts=%u requests=%llu max_backlog=%u sharpening=%u base_ms=1 boost_ms=4 heavy_ms=8",
+            frames,boostFrames,heavyFrames,upgradeFrames,boosts,requests,maxBacklog,sharpening);
         frames=boostFrames=heavyFrames=upgradeFrames=requests=0;boosts=0;maxBacklog=0;reportStart=now;
     }
 }

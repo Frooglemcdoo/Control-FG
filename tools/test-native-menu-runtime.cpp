@@ -51,6 +51,7 @@ static void SetFGDynamicManualTargetFps(unsigned v){target=v;}
 static void PTReflectionUserRequest(bool v){glass=v;}
 static bool ApplyTextureStreamingExperimental(unsigned){return textureApply;}
 static void SetFGTextureStreamingBudgetMs(unsigned v){texture=v;}
+static unsigned textureSharpening=1;static unsigned GetFGTextureSharpening(){return textureSharpening;}static void SetFGTextureSharpening(unsigned v){textureSharpening=v;}
 static void SetFGVramMonitorEnabled(bool v){vram=v;}
 static void FGSettingsMarkSettingsDirty(){++dirtyCount;}
 static void FGSettingsFlushSettingsIfDue(bool){++saveCount;}

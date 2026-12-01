@@ -32,6 +32,9 @@ static void SetFGVramMonitorEnabled(bool enabled) noexcept {
 }
 
 static std::atomic<unsigned int> fgTextureStreamingBudgetMs{0};
+static std::atomic<unsigned int> fgTextureSharpening{1}; // R520: 0 off, 1 while loading, 2 always
+static unsigned int GetFGTextureSharpening() noexcept {return fgTextureSharpening.load(std::memory_order_acquire);}
+static void SetFGTextureSharpening(unsigned int v) noexcept {fgTextureSharpening.store(v<=2?v:1u,std::memory_order_release);}
 static std::atomic<bool> fgDirectStorageEnabled{true};
 static bool GetFGDirectStorageEnabled() noexcept {return fgDirectStorageEnabled.load();}
 static bool IsFGDirectStorageSupported() noexcept {return storage_startup_policy::supported;}
@@ -163,8 +166,9 @@ static void FGSettingsLoadSettings() noexcept {
         control_settings::Write(option,control_settings::Valid(option,int(stored))?stored:control_settings::Default(option),control_settings::WriteReason::Reset);
     }
     const bool rrEnabled = FGSettingsReadStored(control_settings::Key::RayReconstruction) != 0;
-    // Retired menu setting: old explicit budgets must not override the accepted baseline.
-    const unsigned int textureStreamingMs = 0;
+    // R520: the streaming budget slider is a live menu setting again; keep the saved choice.
+    const unsigned int textureStreamingMs = NormalizeFGTextureStreamingBudgetMs(FGSettingsReadStored(control_settings::Key::TextureStreamingBudget));
+    SetFGTextureSharpening(FGSettingsReadStored(control_settings::Key::TextureSharpening));
     const bool vramMonitorEnabled = FGSettingsReadStored(control_settings::Key::VideoMemoryMonitor) != 0;
 
     slFgUserMultiplier.store(selection, std::memory_order_release);

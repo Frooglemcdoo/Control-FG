@@ -61,6 +61,7 @@ inline unsigned Read(Key key) {
     case Key::GlobalIlluminationSamples: return control_rr::GISampleRequested();
     case Key::GlassReflections: return unsigned(PTReflectionUserRequested());
     case Key::TextureStreamingBudget: return GetFGTextureStreamingBudgetMs();
+    case Key::TextureSharpening: return GetFGTextureSharpening();
     case Key::DirectStorage: return unsigned(GetFGDirectStorageEnabled());
     case Key::VideoMemoryMonitor: return unsigned(IsFGVramMonitorEnabled());
     case Key::ExperimentalMultiFrameGeneration: return unsigned(IsRTX40MFGRequested());
@@ -115,6 +116,7 @@ inline bool Write(const Option& option, int value, WriteReason reason = WriteRea
         if (!ApplyTextureStreamingExperimental(requested)) return false;
         SetFGTextureStreamingBudgetMs(requested);
         break;
+    case Key::TextureSharpening: SetFGTextureSharpening(requested); break;
     case Key::DirectStorage: return false; // Confirmed restart dispatch owns this write; reset must not restart.
     case Key::VideoMemoryMonitor: SetFGVramMonitorEnabled(requested != 0); break;
     case Key::ExperimentalMultiFrameGeneration: slRtx40MfgRequested.store(requested); break;

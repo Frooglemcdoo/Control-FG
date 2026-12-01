@@ -48,7 +48,7 @@ function exercise(rtx40) {
     ]};
     const menu=context.window.__controlFG, rows=menu.rows(requireModule,nativeModel);
     const byId=Object.fromEntries(rows.map(row=>[row.m_iPropertyID,row]));
-    assert.equal(rows.length,rtx40?12:11); // R518: streaming budget slider is visible
+    assert.equal(rows.length,rtx40?13:12); // R518 budget slider + R520 texture sharpening
     assert(!byId[10004] && !byId[10005]);
     [10003,10007,10009,10012,10013,10014].concat(rtx40?[10010]:[]).forEach(id=>{
         assert.equal(byId[id].m_eDataType,0);
