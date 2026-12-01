@@ -212,19 +212,21 @@ inline bool RaisePendingCap(unsigned newMb){
     if(matches!=1||!site){Log("TEXTURE_PENDING_CAP_R522 raised=0 reason=site matches=%u compare=%u",matches,unsigned(site!=nullptr));return false;}
     const unsigned replacement=newMb*1024u*1024u;
     DWORD old=0;if(!VirtualProtect(site,4,PAGE_EXECUTE_READWRITE,&old)){Log("TEXTURE_PENDING_CAP_R522 raised=0 reason=protect");return false;}
+    // R523: write the four immediate bytes directly. The opcode and length never
+    // change, so a thread executing it mid-write only ever sees a compare
+    // against some mix of the old and new byte values: still a valid cap.
+    // (R522's aligned 8-byte swap refused this site, which straddles a word.)
     bool ok=false;
-    const auto addr=reinterpret_cast<std::uintptr_t>(site);
-    if((addr&7)<=4){ // the immediate sits inside one aligned 8-byte word: swap it atomically
-        auto* word=reinterpret_cast<volatile LONG64*>(addr&~std::uintptr_t(7));
-        LONG64 expected=*word,desired=expected;
-        memcpy(reinterpret_cast<unsigned char*>(&desired)+(addr&7),&replacement,4);
-        unsigned check=0;memcpy(&check,reinterpret_cast<unsigned char*>(&expected)+(addr&7),4);
-        ok=check==kNativePendingCap&&InterlockedCompareExchange64(word,desired,expected)==expected;
+    unsigned check=0;memcpy(&check,site,4);
+    if(check==kNativePendingCap){
+        volatile unsigned char* bytes=site;
+        for(unsigned i=0;i<4;++i)bytes[i]=reinterpret_cast<const unsigned char*>(&replacement)[i];
+        memcpy(&check,site,4);ok=check==replacement;
     }
     FlushInstructionCache(GetCurrentProcess(),site,4);
     DWORD ignored=0;VirtualProtect(site,4,old,&ignored);
     if(ok){pendingCapPatched=true;pendingCapMb=newMb;}
-    Log("TEXTURE_PENDING_CAP_R522 raised=%u native_mb=25 new_mb=%u rva=0x%llX encoding=%02X%02X%02X",unsigned(ok),newMb,
+    Log("TEXTURE_PENDING_CAP_R523 raised=%u native_mb=25 new_mb=%u rva=0x%llX encoding=%02X%02X%02X",unsigned(ok),newMb,
         static_cast<unsigned long long>(site-renderer),prefix[0],prefix[1],prefix[2]);
     return ok;
 }
