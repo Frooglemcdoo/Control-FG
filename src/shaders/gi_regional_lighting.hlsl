@@ -50,7 +50,7 @@ static float3 gRsLo[4],gRsPos[4],gRsN[4];
 static float2 gRsUV[4];
 static float gRsW[4],gRsFactor[4];
 static uint gRsMat[4];
-static float3 gRsOrigin=0,gRsNormal=0;
+static float3 gRsOrigin=0,gRsNormal=0,gRsScale=0;
 static float gRsDepth=0;
 #endif
 #endif
@@ -184,7 +184,7 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
  gRayScale=scale/float(selection.rayCount);gRayCount=selection.rayCount;
  gRayLevel=GIRayMaxChannel(scale*radiance);gRayPending=true;
 #ifdef GI_RESTIR
- gRsOrigin=source.origin;gRsNormal=normalize(source.normal);gRsDepth=depth;
+ gRsOrigin=source.origin;gRsNormal=normalize(source.normal);gRsDepth=depth;gRsScale=throughput*scale;
 #endif
  #else
  g_rwtDiffuseGIColorTarget[id.xy]=float4(scale*radiance,1);
@@ -230,6 +230,11 @@ void main(uint3 id:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
  if(lane==first)blockSlot[block]=0xffffffff;
  GroupMemoryBarrierWithGroupSync();
  uint slot=GIAutoTrainingIndex(id.xy,giCB0[69].z);
+#ifdef GI_UNGUIDED
+ // R509: rays are unguided, so guide training is pure overhead: skip the
+ // brightest-candidate tracking, the block competition and training writes.
+ slot=0xffffffff;
+#endif
  if(slot!=0xffffffff)blockSlot[block]=slot;
  GroupMemoryBarrierWithGroupSync();
  slot=blockSlot[block];
@@ -331,6 +336,7 @@ void main(uint3 id:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
    GIRestirSample s=(GIRestirSample)0;
    s.stamp=GIRestirStamp(selection.sampleFrame);s.M=gRayCount;s.depth=gRsDepth;s.miss=miss/float(gRayCount);
    s.material=65535u;s.normal=float3(0,0,1);
+   s.receiver=gRsOrigin;s.receiverNormal=gRsNormal;s.scale=all(isfinite(gRsScale))?max(gRsScale,0):0;
    if(pick<4u){
     const float3 Lo=gRsLo[pick]*gRsFactor[pick];
     const float3 v=gRsPos[pick]-gRsOrigin;

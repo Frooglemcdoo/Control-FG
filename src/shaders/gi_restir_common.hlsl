@@ -7,11 +7,18 @@
 //  c = Lo.rg (f16x2), Lo.b (f16) | M (8) | clamp factor (unorm8), receiver depth, this frame's miss part (RGB9E5)
 // Lo is the hit's secondary radiance (no throughput, no sampling weight) after
 // the Trim3 clamp factor. The stamp ties a record to the frame that wrote it.
+// R509 lean (spatial only): + d = receiver origin xyz, receiver normal (oct);
+// b.y holds throughput x fade (RGB9E5) instead of uv.x (lean never re-shades).
+#ifdef GI_RESTIR_LEAN
+struct GIRestirRecord { uint4 a; uint4 b; uint4 c; uint4 d; };
+#else
 struct GIRestirRecord { uint4 a; uint4 b; uint4 c; };
+#endif
 RWStructuredBuffer<GIRestirRecord> giRestir : register(u1, space19);
 struct GIRestirSample {
  uint material; uint stamp; float3 position; float3 normal; float2 uv;
  float W; float3 Lo; uint M; float clampFactor; float depth; float3 miss;
+ float3 receiver; float3 receiverNormal; float3 scale;
 };
 uint GIRestirStamp(uint frame){return (frame&0x7fffu)|0x8000u;}
 // R506 lean: spatial-only ReSTIR needs no history, so one reservoir slot.
@@ -53,6 +60,10 @@ GIRestirRecord GIRestirPack(GIRestirSample s){
  r.b=uint4(GIRestirOctPack(s.normal),asuint(s.uv.x),asuint(s.uv.y),asuint(s.W));
  const uint q=uint(saturate(s.clampFactor)*255.0f+.5f);
  r.c=uint4(f32tof16(s.Lo.r)|(f32tof16(s.Lo.g)<<16),f32tof16(s.Lo.b)|(min(s.M,255u)<<16)|(q<<24),asuint(s.depth),GIRestirPackRGB9E5(s.miss));
+#ifdef GI_RESTIR_LEAN
+ r.b.y=GIRestirPackRGB9E5(s.scale);
+ r.d=uint4(asuint(s.receiver),GIRestirOctPack(s.receiverNormal));
+#endif
  return r;
 }
 GIRestirSample GIRestirUnpack(GIRestirRecord r){
@@ -62,6 +73,12 @@ GIRestirSample GIRestirUnpack(GIRestirRecord r){
  s.Lo=float3(f16tof32(r.c.x&65535u),f16tof32(r.c.x>>16),f16tof32(r.c.y&65535u));
  s.M=(r.c.y>>16)&255u;s.clampFactor=float(r.c.y>>24)*(1.0f/255.0f);
  s.depth=asfloat(r.c.z);s.miss=GIRestirUnpackRGB9E5(r.c.w);
+#ifdef GI_RESTIR_LEAN
+ s.scale=GIRestirUnpackRGB9E5(r.b.y);s.uv=0;
+ s.receiver=asfloat(r.d.xyz);s.receiverNormal=GIRestirOctUnpack(r.d.w);
+#else
+ s.scale=0;s.receiver=0;s.receiverNormal=float3(0,0,1);
+#endif
  return s;
 }
 // R498: our own previous-frame projection. The game's ClipToPreviousClip row

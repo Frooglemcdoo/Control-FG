@@ -159,7 +159,7 @@ public:
   if(restir){
    bool created=false;reservoirs=pipelines->Reservoirs(ownerDevice.Get(),width,height,&created);
    #ifdef CONTROL_GI_RESTIR_LEAN
-   if(created)Log("GI_RESTIR reservoirs width=%u height=%u bytes=%llu lean=1",width,height,1ull*width*height*D3D12AutoPipelineBundle::kReservoirStride);
+   if(created)Log("GI_RESTIR reservoirs width=%u height=%u bytes=%llu lean=1",width,height,1ull*width*height*64ull);
 #else
    if(created)Log("GI_RESTIR reservoirs width=%u height=%u bytes=%llu",width,height,2ull*width*height*D3D12AutoPipelineBundle::kReservoirStride);
 #endif

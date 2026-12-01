@@ -84,6 +84,13 @@ void main(uint3 id:SV_DispatchThreadID) {
  const GIRestirSample cur=GIRestirUnpack(giRestir[GIRestirIndex(id.xy,slot,trainingWidth,trainingHeight)]);
  // Temporal did not produce this pixel's reservoir: keep the Lighting output.
  if(cur.stamp!=GIRestirStamp(frame))return;
+#ifdef GI_RESTIR_LEAN
+ // R509: receiver data comes from the reservoir Lighting wrote this frame
+ // (no G-buffer decode or receiver re-initialisation, here or per tap).
+ if(giCB4[0].z!=rays)return;
+ const float3 o=cur.receiver,n=cur.receiverNormal;const float depth=cur.depth;
+ const float3 throughput=cur.scale; // throughput x distance fade
+#else
  GIShadingRegisters receiver;
  if(giCB4[0].z!=rays||!GIInitializeReceiver(id.xy,receiver))return;
  const GIFrozenReceiver source=GIFrozenDecodeReceiver(id.xy,g_tGBuffer1.Load(int3(id.xy,0)),
@@ -91,6 +98,7 @@ void main(uint3 id:SV_DispatchThreadID) {
  if(!source.valid)return;
  const float3 o=source.origin,n=normalize(source.normal);
  const float3 throughput=asfloat(receiver.r3.xyz);const float depth=asfloat(receiver.r1.w);
+#endif
 
  uint rng=GIRestirHash(id.x*73856093u^id.y*19349663u^frame*83492791u^0x2c1b3c6du);
  GIRestirSample pick=cur;
@@ -118,11 +126,17 @@ void main(uint3 id:SV_DispatchThreadID) {
   const GIRestirSample c=GIRestirUnpack(giRestir[GIRestirIndex(uint2(q),slot,trainingWidth,trainingHeight)]);
   if(c.stamp!=GIRestirStamp(frame)||!(c.W>0)||c.M==0u||c.material>=65534u)continue;
   if(!(abs(c.depth-depth)<=.1f*max(depth,1e-3f)))continue;
+#ifdef GI_RESTIR_LEAN
+  if(dot(n,c.receiverNormal)<.9f)continue;
+  const float3 nqOrigin=c.receiver;
+#else
   const GIFrozenReceiver nq=GIFrozenDecodeReceiver(uint2(q),g_tGBuffer1.Load(int3(q,0)),
    g_tLinearDepth.Load(int3(q,0)).x,g_tClipDepth.Load(int3(q,0)).x,giCB0);
   if(!nq.valid||dot(n,normalize(nq.normal))<.9f)continue;
+  const float3 nqOrigin=nq.origin;
+#endif
   // Reconnection shift: same hit point, seen from this pixel instead of q.
-  const float3 vp=c.position-o,vq=c.position-nq.origin;
+  const float3 vp=c.position-o,vq=c.position-nqOrigin;
   const float dp2=dot(vp,vp),dq2=dot(vq,vq);
   if(!(dp2>1e-8f)||!(dq2>1e-8f))continue;
   const float cp=dot(c.normal,-vp*rsqrt(dp2)),cq=dot(c.normal,-vq*rsqrt(dq2));
@@ -148,9 +162,13 @@ void main(uint3 id:SV_DispatchThreadID) {
    hitPart=pick.Lo*max(dot(n,normalize(v)),0)*kInvPi*W;
   }
  }else if(M>0&&all(isfinite(colourSum)))hitPart=colourSum/float(M);
+#ifdef GI_RESTIR_LEAN
+ const float scale=1;
+#else
  const float4 fade=asfloat(giCB1[17]);const float nearEdge=fade.x-fade.y;
  const float width=(fade.y+fade.x)-nearEdge;const float tt=saturate((depth-nearEdge)*rcp(width));
  const float scale=mad(tt*tt*(3-2*tt),fade.w-fade.z,fade.z);
+#endif
  const float3 result=throughput*scale*(hitPart+cur.miss);
  if(all(isfinite(result))&&all(result>=0))g_rwtDiffuseGIColorTarget[id.xy]=float4(result,1);
 #ifndef GI_RESTIR_LEAN

@@ -46,7 +46,7 @@ public:
   D3D12_HEAP_PROPERTIES hp{};hp.Type=D3D12_HEAP_TYPE_DEFAULT;hp.CreationNodeMask=hp.VisibleNodeMask=1;
   D3D12_RESOURCE_DESC rd{};rd.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;
 #ifdef CONTROL_GI_RESTIR_LEAN
-  rd.Width=1ull*width*height*kReservoirStride; // R506: one slot, no stats/metric
+  rd.Width=1ull*width*height*64ull; // R506/R509: one 64-byte slot (receiver data included)
 #else
   rd.Width=2ull*width*height*kReservoirStride+kStatsBytes+LumBytes(width,height);
 #endif

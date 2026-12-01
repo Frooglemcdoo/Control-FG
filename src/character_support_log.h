@@ -14,6 +14,9 @@ inline bool IsLifecycleEvent(const char* format) noexcept {
         "GI_FROZEN_R428",
         "GI_FROZEN_R429",
         "PROBE", "GI_FAULT_R467", "GI_AUTO_R467", "GI_AUTO_R484", "GI_SCENE_R484", "GI_SCENE_R484_FAILED", "GI_PROBE", "GI_RESTIR", "FRAME_PACING",
+        // R509: DirectStorage install, status (5 s), latency and failures.
+        "DIRECTSTORAGE_R258", "DIRECTSTORAGE_R258_INIT", "DIRECTSTORAGE_R258_STATUS", "DIRECTSTORAGE_R258_LATENCY",
+        "DIRECTSTORAGE_R258_PUBLICATION", "DIRECTSTORAGE_R258_PREWARM", "DIRECTSTORAGE_R230_STATUS",
         "GI_TOGGLE_R308",
         "GI_RAYS_R439",
         "GI_COST_R440A",
