@@ -567,7 +567,7 @@ inline HRESULT CreateAugmentedInternal(ID3D12Device5* device, const D3D12_STATE_
         }
         spotProjectionReady.store(SUCCEEDED(prepared)&&optionalRaysAvailable&&projection,std::memory_order_release);
         spotMixedReady.store(SUCCEEDED(prepared)&&optionalRaysAvailable&&mixed,std::memory_order_release);
-        Trace("rt_spot_mixed ready=%u built=%u record_offset=%u rule=emitter_first_projection_past_apex",unsigned(SUCCEEDED(prepared)&&optionalRaysAvailable&&mixed),unsigned(kSpotMixedBuilt),kMixedRayRecordOffset);
+        Trace("rt_spot_mixed ready=%u built=%u record_offset=%u rule=emitter_first_projection_light_half_or_past_apex",unsigned(SUCCEEDED(prepared)&&optionalRaysAvailable&&mixed),unsigned(kSpotMixedBuilt),kMixedRayRecordOffset);
         spotAuthoredClipReady.store(SUCCEEDED(prepared)&&optionalRaysAvailable,std::memory_order_release);
         Trace("rt_spot_authored_clip ready=%u record_offset=384 per_light_plane=1 receiver_origin_preserved=1 extra_rays=0",unsigned(SUCCEEDED(prepared)&&optionalRaysAvailable));
         spotHitPositionReady.store(SUCCEEDED(prepared)&&optionalRaysAvailable,std::memory_order_release);

@@ -1,4 +1,4 @@
-"""R525: mixed spotlight rays (emitter first, cone-apex projection fallback).
+"""R526 (R525 rule widened): mixed spotlight rays (emitter first, cone-apex projection fallback).
 
 Starts from the hash-locked projection shader with its accepted centered-ray
 reuse (one spot trace). Adds one emitter-targeted trace in front of it:
@@ -6,9 +6,12 @@ reuse (one spot trace). Adds one emitter-targeted trace in front of it:
 * emitter unblocked            -> lit (emitter accuracy)
 * emitter blocked nearer than
   the receiver->apex distance  -> real shadow (emitter blocker)
-* emitter blocked only beyond
-  the apex distance            -> enclosure around a hidden light: the original
+* emitter blocked in the half of
+  the ray nearest the light, or
+  beyond the apex distance     -> enclosure around a hidden light: the original
                                   projection trace decides (second ray only here)
+  (R525 used only the apex test; in the Panopticon the apex sits behind the
+  light, so enclosure walls never qualified.)
 
 The projection ray, clipping, sample aggregation, handlers and point ray are
 unchanged. Only the four occlusion compares switch to the chosen segment max.
@@ -86,7 +89,10 @@ def mix(source, full_source):
         '  %SpotMixEmitBlocked = fcmp fast olt float %SpotMixEmitHit, %SpotMixEmitMax\n' + \
         '  %SpotMixNearBlocker = fcmp fast olt float %SpotMixEmitHit, %SpotSegment0Max\n' + \
         '  %SpotMixFarBlocker = xor i1 %SpotMixNearBlocker, true\n' + \
-        '  %SpotMixNeedProjection = and i1 %SpotMixEmitBlocked, %SpotMixFarBlocker\n' + \
+        '  %SpotMixLightSide = fmul fast float %SpotMixEmitMax, 5.000000e-01\n' + \
+        '  %SpotMixNearLight = fcmp fast oge float %SpotMixEmitHit, %SpotMixLightSide\n' + \
+        '  %SpotMixFallback = or i1 %SpotMixFarBlocker, %SpotMixNearLight\n' + \
+        '  %SpotMixNeedProjection = and i1 %SpotMixEmitBlocked, %SpotMixFallback\n' + \
         '  br i1 %SpotMixNeedProjection, label %SpotMixProjection, label %SpotMixJoin\n\n' + \
         'SpotMixProjection:\n' + store + ray + '  br label %SpotMixJoin\n\n' + \
         'SpotMixJoin:\n' + load + \
@@ -136,7 +142,7 @@ def main():
     check = subprocess.check_output([a.dxc, '-dumpbin', str(output)], text=True)
     assert sum(l.startswith(TRACE) for l in check.splitlines()) == 3
     (build / 'rt_spot_mixed.h').write_text('#pragma once\ninline constexpr bool kSpotMixedBuilt=true;\nstatic const unsigned char kSpotMixedShader[]={\n' + ','.join(f'0x{x:02x}' for x in result) + '\n};\n')
-    report = dict(source_sha256=manifest['sha256'], sha256=hashlib.sha256(result).hexdigest(), emitter_traces=1, projection_traces_conditional=1, point_traces=1, shader_validated=True, rule='emitter_first_projection_when_blocked_beyond_apex')
+    report = dict(source_sha256=manifest['sha256'], sha256=hashlib.sha256(result).hexdigest(), emitter_traces=1, projection_traces_conditional=1, point_traces=1, shader_validated=True, rule='emitter_first_projection_when_blocker_in_light_half_or_beyond_apex')
     (build / 'rt-spot-mixed-validation.json').write_text(json.dumps(report, indent=2) + '\n'); print(json.dumps(report))
 
 
