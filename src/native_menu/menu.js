@@ -54,6 +54,13 @@
         });
     }
     function refresh() {
+        // R512: on a copy of Control where DirectStorage cannot run, show it as
+        // off (its real state) and say why, instead of a stuck, greyed tick.
+        var storage = rowsByKey.DirectStorage;
+        if (storage && !cfg.storageSupported) {
+            storage.m_value = 0;
+            label("CFG_STORAGE_INFO", "DirectStorage is not available on this copy of Control, so it is off. It needs the verified Steam build of the game.");
+        }
         rows.forEach(function (row) {
             row.m_bIsDisabled = (row.cfgDefinition.key === "DirectStorage" && !cfg.storageSupported) || (row.cfgDefinition.requires || []).some(function (dependency) {
                 var source = rowsByKey[dependency.key];
