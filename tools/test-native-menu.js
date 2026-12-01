@@ -48,7 +48,7 @@ function exercise(rtx40) {
     ]};
     const menu=context.window.__controlFG, rows=menu.rows(requireModule,nativeModel);
     const byId=Object.fromEntries(rows.map(row=>[row.m_iPropertyID,row]));
-    assert.equal(rows.length,rtx40?11:10);
+    assert.equal(rows.length,rtx40?12:11); // R518: streaming budget slider is visible
     assert(!byId[10004] && !byId[10005]);
     [10003,10007,10009,10012,10013,10014].concat(rtx40?[10010]:[]).forEach(id=>{
         assert.equal(byId[id].m_eDataType,0);
@@ -58,7 +58,7 @@ function exercise(rtx40) {
         assert.deepEqual(events.at(-1),['OnEnumGraphicsPropertySet',id,Number(next)]);
         engine.trigger('OnBoolGraphicsPropertySet',id,!next);
     });
-    assert(!byId[10008]); // Streaming budget is internal, never rendered.
+    assert(byId[10008]); // R518: streaming budget is a visible slider.
     assert.equal(menu.sliderValueStyle({}),undefined);
     events.splice(1); // Discard checkbox round-trip events; retain the initial handshake.
     assert.equal(byId[10000].m_vecPossibleValues.length,rtx40?2:7);
@@ -83,8 +83,6 @@ function exercise(rtx40) {
     engine.trigger('OnIntGraphicsPropertySet',10005,75);
     assert(!byId[10005]);
     const beforeHidden=events.length;
-    engine.trigger('OnIntGraphicsPropertySet',10008,2);
-    assert.equal(events.length,beforeHidden);
     assert(!byId[10006]); // GI sampling belongs to RR, not a separate menu option.
     engine.trigger('OnIntGraphicsPropertySet',10006,8);
     assert.equal(events.length,beforeHidden);
@@ -170,7 +168,6 @@ if(process.argv[2] && process.argv[2] !== '--config') {
     assert.equal(rendered[4].props.max,6); // GI choice slider.
     const storageToggle=rendered.find(e=>e.props.property&&e.props.property.m_iPropertyID===10011);
     assert.equal(storageToggle.type,'./northlight/LinkComponents/Toggle/Toggle.tsx');
-    assert(!rendered.some(e=>e.props.propertyId===10008));
     // Execute the patched native Toggle itself: the actual layout/classes and
     // native check symbol must be identical for SSAO and DirectStorage.
     const toggleExports={};

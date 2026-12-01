@@ -278,13 +278,21 @@
       "id": 10008,
       "localizationKey": "TEXTURE",
       "label": "Texture Streaming Budget",
-      "description": "Set the time budget for texture streaming work. Automatic uses 4 ms when the improved storage path is active, otherwise the native 1 ms budget. Explicit choices override that budget. Higher budgets allow more request preparation per update and may increase frame times; they do not guarantee faster texture loading.",
+      "description": "How much time per frame the game may spend deciding which textures to load and preparing them. Automatic is the game's own 1 ms. Higher values make textures sharpen sooner but cost frame rate; 2 or 3 ms is a good middle ground. Applies immediately.",
       "type": "choice",
       "default": 0,
       "choices": [
         {
           "value": 0,
           "label": "Automatic"
+        },
+        {
+          "value": 2,
+          "label": "2 ms"
+        },
+        {
+          "value": 3,
+          "label": "3 ms"
         },
         {
           "value": 4,
@@ -312,8 +320,7 @@
         "key": "TextureStreamingBudgetMs"
       },
       "presentation": "slider",
-      "group": "quality",
-      "hidden": true
+      "group": "quality"
     },
     {
       "key": "VideoMemoryMonitor",

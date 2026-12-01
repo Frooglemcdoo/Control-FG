@@ -1,7 +1,7 @@
 #pragma once
 namespace texture_streaming_budget {
 constexpr unsigned Normalize(unsigned value) noexcept {
- return value==4||value==6||value==8||value==10||value==12?value:0;
+ return value==2||value==3||value==4||value==6||value==8||value==10||value==12?value:0;
 }
 // Exact process-local overrides; reject truncated strings and trailing junk.
 inline bool Override(const char* text,unsigned length,float& budget) noexcept {

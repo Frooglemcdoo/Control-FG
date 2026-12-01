@@ -41,7 +41,7 @@ inline const Option kOptions[] = {
     {Key::GlobalIlluminationSamples, 10006, 0, 0, 0, 1, {0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}, L"RayReconstruction", L"GISamples", {{Key::RayReconstruction, 1}}},
     {Key::GlassReflections, 10007, 1, 0, 0, 1, {0, 1}, L"GlassReflections", L"Enabled", {}},
     {Key::DirectStorage, 10011, 1, 0, 0, 1, {0, 1}, L"DirectStorage", L"Enabled", {}},
-    {Key::TextureStreamingBudget, 10008, 0, 0, 0, 1, {0, 4, 6, 8, 10, 12}, L"Experimental", L"TextureStreamingBudgetMs", {}},
+    {Key::TextureStreamingBudget, 10008, 0, 0, 0, 1, {0, 2, 3, 4, 6, 8, 10, 12}, L"Experimental", L"TextureStreamingBudgetMs", {}},
     {Key::VideoMemoryMonitor, 10009, 1, 0, 0, 1, {0, 1}, L"Overlay", L"VramMonitorEnabled", {}},
     {Key::ExperimentalMultiFrameGeneration, 10010, 0, 0, 0, 1, {0, 1}, L"Experimental", L"RTX40MultiFG", {}},
     {Key::EnhancedCharacterLighting, 10012, 1, 0, 0, 1, {0, 1}, L"Visual", L"EnhancedCharacterLighting", {}},
