@@ -195,7 +195,11 @@ static bool FGSettingsSaveSettingsNow() noexcept {
     WritePrivateProfileStringW(L"AntiAliasing", nullptr, nullptr, fgSettingsPath.c_str());
     WritePrivateProfileStringW(L"RayReconstruction", L"SkinResponsivity", nullptr, fgSettingsPath.c_str());
     WritePrivateProfileStringW(L"RayReconstruction", L"SkinPreserveNative", nullptr, fgSettingsPath.c_str());
-    if (ok) ok = WritePrivateProfileStringW(nullptr, nullptr, nullptr, fgSettingsPath.c_str()) != FALSE;
+    // R513: a flush call (section/key/value all null) always returns FALSE by
+    // design, so its result must not count as a failed save. Treating it as
+    // one made every save "fail": DirectStorage rolled back, and the dirty flag
+    // never cleared, so the INI was rewritten on every settings-timer tick.
+    if (ok) WritePrivateProfileStringW(nullptr, nullptr, nullptr, fgSettingsPath.c_str());
 
     Log("FG_SETTINGS_SAVE success=%u path=%ls selection=%s selected_code=%u target_policy=%s manual_target_fps=%u rr_enabled=%u rr_preset=%s rr_preset_value=%u texture_streaming_ms=%u vram_monitor=%u schema=10 ui=fg_full_rr_toggle_model_E_F",
         unsigned(ok), fgSettingsPath.c_str(), GetFGSelectionName(GetFGUserMultiplier()), GetFGUserMultiplier(),
