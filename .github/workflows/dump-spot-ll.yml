@@ -1,0 +1,21 @@
+name: dump-spot-ll
+on:
+  push:
+    branches: [dev/spot-ll-dump]
+jobs:
+  dump:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dump spotlight ray shader disassembly
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $pf86=[Environment]::GetFolderPath('ProgramFilesX86')
+          $dxc=(Get-ChildItem -LiteralPath (Join-Path $pf86 'Windows Kits\10\bin') -Filter dxc.exe -File -Recurse | Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+          Write-Host "DXC: $dxc"
+          New-Item -ItemType Directory -Force build | Out-Null
+          python -c "import base64,pathlib;pathlib.Path('build/full.dxil').write_bytes(base64.b64decode(open('assets/rt-spot/rt_spot_full.dxil.b64').read()));pathlib.Path('build/proj.dxil').write_bytes(base64.b64decode(open('assets/rt-spot-projection/rt_spot_projection.dxil.b64').read()))"
+          & $dxc -dumpbin build/proj.dxil -Fc build/proj.ll
+          & $dxc -dumpbin build/full.dxil -Fc build/full.ll
+          python tools/dump_spot_ll.py build/proj.ll build/full.ll
