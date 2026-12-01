@@ -26,6 +26,10 @@ inline void Refresh(HWND panel) noexcept {
  else if(rays)swprintf_s(text,L"GI RAYS: %u",rays);else wcscpy_s(text,L"GI RAYS: NATIVE");SetWindowTextW(GetDlgItem(panel,4),text);
  SetWindowTextW(GetDlgItem(panel,5),control_rr_capture_ui::Busy()?L"CAPTURE: RECORDING":L"CAPTURE MOTION");
  SetWindowTextW(GetDlgItem(panel,6),L"PACKAGE CAPTURE");
+ { // R524: spotlight shadow ray aim (projection cone apex vs light emitter)
+  const auto mode=LiveSelection::GetMode(selection.Read());
+  SetWindowTextW(GetDlgItem(panel,7),!IsNativeBlend(mode)?L"SPOT RAYS: N/A":UsesNativeBlendProjection(mode)?L"SPOT RAYS: PROJECTION":L"SPOT RAYS: EMITTER");
+ }
  SetWindowTextW(GetDlgItem(panel,9),control_rr::RRUserLabel());
  SetWindowTextW(GetDlgItem(panel,10),gi_scene_capture::Motion()?(control_rr_capture_ui::state.load()==control_rr_capture_ui::State::Idle?L"Ready to capture motion.":control_rr_capture_ui::detail.load()):L"Capture requires the fresh-capture launcher.");
  for(int i=1;i<=5;++i)EnableWindow(GetDlgItem(panel,i),!control_rr_capture_ui::Busy()&&(i!=4||!fixedRays));
@@ -55,9 +59,9 @@ inline void Capture(HWND panel) noexcept {
 inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp) noexcept {
  if(message==WM_CREATE){
   CreateWindowW(L"STATIC",L"CONTROLTOH R495 - CAPTURE FIX 1",WS_CHILD|WS_VISIBLE,12,10,396,22,window,nullptr,selfModule,nullptr);
-  for(int i=1;i<=6;++i){auto b=CreateWindowW(L"BUTTON",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,12+((i-1)%2)*200,40+((i-1)/2)*42,192,34,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(i)),selfModule,nullptr);SendMessageW(b,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);}
-  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,172,396,24,window,reinterpret_cast<HMENU>(9),selfModule,nullptr);
-  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,200,396,36,window,reinterpret_cast<HMENU>(10),selfModule,nullptr);
+  for(int i=1;i<=7;++i){auto b=CreateWindowW(L"BUTTON",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,12+((i-1)%2)*200,40+((i-1)/2)*42,192,34,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(i)),selfModule,nullptr);SendMessageW(b,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);}
+  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,214,396,24,window,reinterpret_cast<HMENU>(9),selfModule,nullptr);
+  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,242,396,36,window,reinterpret_cast<HMENU>(10),selfModule,nullptr);
   Refresh(window);return 0;
  }
  if(message==WM_MOUSEACTIVATE)return MA_NOACTIVATE;
@@ -71,6 +75,10 @@ inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp)
   else if(id==4&&!gi_auto_dispatch::LaunchRays()){std::lock_guard<std::recursive_mutex> lock(fgSettingsMutex);if(control_settings::Write(control_settings::Definition(control_settings::Key::GlobalIlluminationSamples),control_rr::NextGISampleRequest(control_rr::GISampleRequested())))FGSettingsMarkSettingsDirty();}
   else if(id==5)Capture(window);
   else if(id==6)Package(window);
+  else if(id==7){const auto mode=LiveSelection::GetMode(selection.Read());
+   if(IsNativeBlend(mode)){const bool projection=!UsesNativeBlendProjection(mode);
+    const bool ok=SelectMode(NativeBlendMode(NativeBlendMapGuard(mode),projection));
+    Log("SPOT_RAYS_R524 target=%s applied=%u",projection?"projection":"emitter",unsigned(ok));}}
   Refresh(window);return 0;
  }
  if(message==WM_CTLCOLORSTATIC){SetTextColor(reinterpret_cast<HDC>(wp),RGB(240,240,240));SetBkColor(reinterpret_cast<HDC>(wp),RGB(24,24,24));return reinterpret_cast<LRESULT>(GetStockObject(DKGRAY_BRUSH));}
@@ -95,7 +103,7 @@ inline DWORD WINAPI ThreadProc(LPVOID) noexcept {
   if(now>=nextFind){auto found=FindFGGameWindow();nextFind=now+1000;
    if(found!=game){if(panel){Close(panel);DestroyWindow(panel);panel=nullptr;}game=found;}
   }
-  if(game&&!panel)panel=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,ClassName,L"ControlTOH rendering controls",WS_POPUP|WS_CLIPCHILDREN,0,0,416,250,game,nullptr,selfModule,nullptr);
+  if(game&&!panel)panel=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,ClassName,L"ControlTOH rendering controls",WS_POPUP|WS_CLIPCHILDREN,0,0,416,290,game,nullptr,selfModule,nullptr);
   const bool foreground=panel&&lighting_panel::Foreground(game,panel,GetForegroundWindow());
   if(foreground&&!registered)registered=RegisterHotKey(nullptr,hotkey,MOD_NOREPEAT,VK_F10)!=FALSE;
   if(!foreground&&registered){UnregisterHotKey(nullptr,hotkey);registered=false;}
