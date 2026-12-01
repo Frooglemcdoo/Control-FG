@@ -72,6 +72,18 @@ static constexpr char kNativeMenuScript[] = R"CFGJS(window.__controlFGSchema={"p
         });
     }
     window.__controlFG = {
+        // R516: the native Toggle only repaints when it receives new props. The
+        // options page reads this during render, so MobX re-renders it when the
+        // DirectStorage row changes, and the Toggle gets a fresh property object
+        // (new checkmark and next-click value). Same id/key keeps focus.
+        live: function (list) {
+            return list.map(function (row) {
+                if (!row || !row.cfgDefinition || row.cfgDefinition.key !== "DirectStorage") return row;
+                var copy = Object.assign({}, row);
+                copy.m_value = row.m_value; copy.m_bIsDisabled = row.m_bIsDisabled;
+                return copy;
+            });
+        },
         rows: function (require, model) {
             nativeModel = model || null;
             if (rows) { mobx.runInAction(refresh); return rows; }

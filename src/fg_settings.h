@@ -193,6 +193,10 @@ static bool FGSettingsSaveSettingsNow() noexcept {
     bool ok = WritePrivateProfileStringW(L"ControlFG", L"Schema", L"10", fgSettingsPath.c_str()) != FALSE;
     for (const auto& option : control_settings::kOptions) {
         if (!option.section) continue; // Derived controls do not own an INI key.
+        // R516: [DirectStorage] Enabled has a single writer
+        // (FGSettingsSetStoragePreference), so a later unrelated save can never
+        // rewrite it from a stale value.
+        if (option.key == control_settings::Key::DirectStorage) continue;
         wchar_t text[16]{};
         swprintf_s(text, L"%u", control_settings::ReadStored(option));
         const bool saved = WritePrivateProfileStringW(option.section, option.storageKey,
@@ -234,18 +238,20 @@ static void FGSettingsFlushSettingsIfDue(bool force = false) noexcept {
 // R511: the menu saves the DirectStorage preference directly; it applies at
 // the next launch. No automatic restart (the helper path never worked live).
 static bool FGSettingsSetStoragePreference(unsigned requested) noexcept {
+    // R516: the only writer of [DirectStorage] Enabled. Writes just that key,
+    // verifies it reads back, and leaves other options' dirty state alone.
     if(requested>1||!IsFGDirectStorageSupported())return false;
+    std::lock_guard<std::recursive_mutex> lock(fgSettingsMutex);
+    if(!FGSettingsResolveSettingsPath())return false;
     const bool previous=GetFGDirectStorageEnabled();
-    fgDirectStorageEnabled=requested!=0;
-    if(!FGSettingsSaveSettingsNow()){
-        fgDirectStorageEnabled=previous;FGSettingsSaveSettingsNow();
-        Log("STORAGE_MENU_R511 saved=0 enabled=%u path=%ls",requested,fgSettingsPath.c_str());return false;
-    }
-    fgSettingsDirty=false;
+    const bool wrote=WritePrivateProfileStringW(L"DirectStorage",L"Enabled",requested?L"1":L"0",fgSettingsPath.c_str())!=FALSE;
+    WritePrivateProfileStringW(nullptr,nullptr,nullptr,fgSettingsPath.c_str()); // flush; always returns FALSE
     const unsigned readBack=GetPrivateProfileIntW(L"DirectStorage",L"Enabled",99,fgSettingsPath.c_str());
-    Log("STORAGE_MENU_R514 read_back=%u",readBack);
-    Log("STORAGE_MENU_R511 saved=1 enabled=%u previous=%u applies=next_launch path=%ls",requested,unsigned(previous),fgSettingsPath.c_str());
-    return true;
+    const bool ok=wrote&&readBack==requested;
+    if(ok)fgDirectStorageEnabled=requested!=0;
+    Log("STORAGE_MENU_R516 requested=%u previous=%u wrote=%u read_back=%u saved=%u applies=next_launch path=%ls",
+        requested,unsigned(previous),unsigned(wrote),readBack,unsigned(ok),fgSettingsPath.c_str());
+    return ok;
 }
 
 static unsigned int FGSettingsDetectDisplayRefreshMilliHz(HWND game, const char** sourceOut) noexcept {
