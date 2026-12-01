@@ -7,15 +7,24 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
-      - name: Dump spotlight ray shader disassembly
+      - name: Build assembler
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%I"
+          call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat"
+          mkdir build
+          cl /nologo /std:c++17 /EHsc /W4 /WX tools\assemble-validated-dxil.cpp /Febuild\assemble-validated-dxil.exe
+          if not "%errorlevel%"=="0" exit /b 1
+      - name: Generate mixed spotlight shader
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
           $pf86=[Environment]::GetFolderPath('ProgramFilesX86')
           $dxc=(Get-ChildItem -LiteralPath (Join-Path $pf86 'Windows Kits\10\bin') -Filter dxc.exe -File -Recurse | Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1).FullName
           Write-Host "DXC: $dxc"
-          New-Item -ItemType Directory -Force build | Out-Null
-          python -c "import base64,pathlib;pathlib.Path('build/full.dxil').write_bytes(base64.b64decode(open('assets/rt-spot/rt_spot_full.dxil.b64').read()));pathlib.Path('build/proj.dxil').write_bytes(base64.b64decode(open('assets/rt-spot-projection/rt_spot_projection.dxil.b64').read()))"
-          & $dxc -dumpbin build/proj.dxil -Fc build/proj.ll
-          & $dxc -dumpbin build/full.dxil -Fc build/full.ll
-          python tools/dump_spot_ll.py build/proj.ll build/full.ll
+          python tools/rt_spot_mixed.py --dxc $dxc --assembler build/assemble-validated-dxil.exe
+          if($LASTEXITCODE -ne 0){
+            if(Test-Path build/rt-spot-mixed.ll){ Select-String -Path build/rt-spot-mixed.ll -Pattern 'SpotMix' -Context 0,0 | Select-Object -First 80 | ForEach-Object { $_.Line } }
+            throw 'mixed generation failed'
+          }
+          Select-String -Path build/rt-spot-mixed.ll -Pattern 'SpotMix|loopexit32' | Select-Object -First 90 | ForEach-Object { $_.Line }
