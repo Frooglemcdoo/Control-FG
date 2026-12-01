@@ -813,7 +813,7 @@ static HRESULT STDMETHODCALLTYPE PTReflectionHookCreateComputePipelineState(
     HRESULT nativeHr=E_FAIL;
     const bool optimized=spec_serial::TryCreate(device,desc,riid,out,
         ptReflectionOriginalCreateComputePipelineState,false,nativeHr);
-    if(!optimized)nativeHr=ptReflectionOriginalCreateComputePipelineState(device,desc,riid,out);
+    if(!optimized){const unsigned long long start=hitch_trace::NowUs();nativeHr=ptReflectionOriginalCreateComputePipelineState(device,desc,riid,out);hitch_trace::Record(false,hitch_trace::NowUs()-start);}
     if(SUCCEEDED(nativeHr)&&out&&*out&&desc)
         native_lighting::ObserveCompute(device,desc,reinterpret_cast<IUnknown*>(*out),ptReflectionOriginalCreateComputePipelineState);
     if(SUCCEEDED(nativeHr)&&out&&*out)PTGlassRuntime::ObserveCompute(device,desc,*out);
@@ -893,6 +893,7 @@ static bool PTReflectionInstallComputePsoHookOnDevice(ID3D12Device* device) noex
     }
 
     ptReflectionOriginalCreateComputePipelineState=original;
+    hitch_trace::InstallGraphics(device);
     PTGlassRuntime::InstallDevice(device);
     // Module hooks precede D3D device creation. Install the GI descriptor
     // observers here, after glass hooks so their forwarding chain is preserved.

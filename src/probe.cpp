@@ -857,6 +857,7 @@ namespace gi_auto_runtime {inline void Collect() noexcept;}
 // R508 frame pacing: present-to-present times, summarised every ~2 s, so
 // stutter shows up in the log (p99, max, hitches > 2x median) and can be
 // lined up with GI_RESTIR enabled= toggles by qpc.
+#include "hitch_trace.h"
 namespace control_pacing {
 inline LONGLONG last=0,windowStart=0,frequency=0;
 inline float samples[2048];inline unsigned count=0;
@@ -876,10 +877,12 @@ inline void Present() noexcept {
 }
 }
 namespace streaming_adaptive {inline void Present() noexcept;}
+namespace hitch_check {inline void Present() noexcept;}
 static void HookPresent() {
     control_gi_frames::Present();
     control_pacing::Present();
     streaming_adaptive::Present();
+    hitch_check::Present();
     auto count = ++presentCount;
 #if defined(CONTROL_RT_OWNED_ASSEMBLY) && CONTROL_RT_DIAGNOSTICS
     RTPerformancePresent(count);
@@ -1212,6 +1215,54 @@ inline void Present() noexcept {
         Log("STREAMING_ADAPTIVE_R519 window_s=10 frames=%llu boost_frames=%llu heavy_frames=%llu upgrade_frames=%llu boosts=%u requests=%llu max_backlog=%u sharpening=%u base_ms=1 boost_ms=4 heavy_ms=8",
             frames,boostFrames,heavyFrames,upgradeFrames,boosts,requests,maxBacklog,sharpening);
         frames=boostFrames=heavyFrames=upgradeFrames=requests=0;boosts=0;maxBacklog=0;reportStart=now;
+    }
+}
+}
+// R521: one HITCH line per long frame (> 40 ms and > 2.5x the running
+// median-ish average) with what happened during that frame: shader/pipeline
+// creations, DirectStorage requests/bytes, streaming mode and budget, loader
+// backlog and frames since the last GI history reset. A 10 s summary also
+// counts pipeline creations so shader compilation spread is visible.
+namespace hitch_check {
+inline long long frequency=0,last=0,reportStart=0;
+inline double average=0;inline unsigned lines=0,hitches=0,gpsoWindow=0,cpsoWindow=0;
+inline unsigned long long lastOffered=0,lastBytes=0,psoUsWindow=0,frame=0,lastResetFrame=0;
+inline long long seenReset=0;
+inline void Present() noexcept {
+    LARGE_INTEGER q{};QueryPerformanceCounter(&q);const long long now=q.QuadPart;
+    if(!frequency){LARGE_INTEGER f{};QueryPerformanceFrequency(&f);frequency=f.QuadPart;reportStart=now;}
+    ++frame;
+    const long long reset=hitch_trace::giResetQpc.load(std::memory_order_relaxed);
+    if(reset!=seenReset){seenReset=reset;lastResetFrame=frame;}
+    const unsigned gCount=hitch_trace::graphicsCount.exchange(0,std::memory_order_relaxed);
+    const unsigned cCount=hitch_trace::computeCount.exchange(0,std::memory_order_relaxed);
+    const unsigned long long gUs=hitch_trace::graphicsUs.exchange(0,std::memory_order_relaxed);
+    const unsigned long long cUs=hitch_trace::computeUs.exchange(0,std::memory_order_relaxed);
+    const unsigned long long maxUs=hitch_trace::maxCreateUs.exchange(0,std::memory_order_relaxed);
+    gpsoWindow+=gCount;cpsoWindow+=cCount;psoUsWindow+=gUs+cUs;
+    const unsigned long long offered=native_gpu_storage::offered.load(std::memory_order_relaxed);
+    const unsigned long long bytes=native_gpu_storage::bytes.load(std::memory_order_relaxed);
+    const unsigned long long dsReq=offered-lastOffered,dsBytes=bytes-lastBytes;lastOffered=offered;lastBytes=bytes;
+    if(last){
+        const double ms=double(now-last)*1000.0/double(frequency);
+        if(average<=0)average=ms;
+        if(ms>40.0&&ms>2.5*average){
+            ++hitches;
+            if(lines<40){
+                ++lines;
+                Log("HITCH frame_ms=%.1f avg_ms=%.1f gfx_pso=%u gfx_pso_ms=%.1f compute_pso=%u compute_pso_ms=%.1f max_pso_ms=%.1f ds_requests=%llu ds_mb=%.1f mode=%d budget_ms=%.0f upgrades=%u loader_backlog=%u frames_since_gi_reset=%llu",
+                    ms,average,gCount,double(gUs)/1000.0,cCount,double(cUs)/1000.0,double(maxUs)/1000.0,dsReq,double(dsBytes)/1048576.0,
+                    int(streaming_adaptive::mode),double(streaming_adaptive::applied),unsigned(native_gpu_storage::upgradePatch.changed),
+                    native_gpu_storage::LoaderBacklog(),lastResetFrame?frame-lastResetFrame:0ull);
+            }
+        }
+        else average=average*0.95+ms*0.05; // hitches do not pull the baseline up
+    }
+    last=now;
+    if(now-reportStart>=10*frequency){
+        Log("HITCH_SUMMARY window_s=10 frames=%llu hitches=%u gfx_pso=%u compute_pso=%u pso_ms=%.1f avg_ms=%.1f",
+            frame,hitches,gpsoWindow,cpsoWindow,double(psoUsWindow)/1000.0,average);
+        frame=0;lastResetFrame=0;hitches=lines=gpsoWindow=cpsoWindow=0;psoUsWindow=0;reportStart=now;
     }
 }
 }

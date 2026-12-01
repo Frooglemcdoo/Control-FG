@@ -863,6 +863,7 @@ static void RRNativeHookFilter(void* color,void* history,unsigned passes,bool ev
   const DWORD error=GetLastError();
   const bool reset=control_rr::ResetHistoryBeforeFilter(rrNativeFrame,rrNativeHistory);
   Log("REBLUR_HISTORY_RESET success=%u frame=%llu",unsigned(reset),static_cast<unsigned long long>(rrNativeFrame.Key().frame));
+  hitch_trace::MarkGiReset();
   SetLastError(error);
  }
 #ifdef CONTROL_REBLUR_ONLY
