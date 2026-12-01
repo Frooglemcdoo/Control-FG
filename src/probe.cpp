@@ -1214,7 +1214,6 @@ inline void Present() noexcept {
     }
 }
 }
-}
 static void NativeCpuPoll(unsigned long long present) noexcept { native_cpu::Poll(present); native_directstorage::Poll(present); native_loader_trace::Poll(present); native_loader_early::Poll(present); native_texture_contract::Poll(present); native_gpu_storage::Poll(present); }
 #include "pt_reflection_loader.h"
 static const bool giPhaseFrameReaderRegistered=[] {gi_phase_audit::frameReader=[]() noexcept -> unsigned long long {unsigned long long frame=0;DWORD fault=0;return ReadEngineFrameSafe(&frame,&fault)?frame:0;};return true;}();
