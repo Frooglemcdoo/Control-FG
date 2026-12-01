@@ -875,9 +875,11 @@ inline void Present() noexcept {
     count=0;windowStart=q.QuadPart;
 }
 }
+namespace streaming_adaptive {inline void Present() noexcept;}
 static void HookPresent() {
     control_gi_frames::Present();
     control_pacing::Present();
+    streaming_adaptive::Present();
     auto count = ++presentCount;
 #if defined(CONTROL_RT_OWNED_ASSEMBLY) && CONTROL_RT_DIAGNOSTICS
     RTPerformancePresent(count);
@@ -1148,6 +1150,49 @@ static bool Exchange(Patch& p, bool install) {
 #include "native_loader_early_runtime.h"
 #include "native_texture_contract_runtime.h"
 #include "native_gpu_storage_runtime.h"
+// R519 adaptive texture streaming budget. With the menu on Automatic, the game
+// runs at its own 1 ms budget and is raised to 4 ms only while texture
+// requests are arriving (seen through DirectStorage), then drops back 1.5 s
+// after the burst ends. Frames without streaming work pay nothing extra.
+namespace streaming_adaptive {
+inline constexpr float kBaseMs=1.f,kBoostMs=4.f;
+inline constexpr unsigned long long kBurstRequests=24; // per 250 ms window (~100/s)
+inline LONGLONG frequency=0,windowStart=0,boostUntil=0,boostStart=0,reportStart=0;
+inline unsigned long long windowOffered=0,lastOffered=0,frames=0,boostedFrames=0,requests=0;
+inline unsigned boosts=0;inline bool boosted=false,haveOffered=false;
+inline bool Set(float ms) noexcept {
+    if(!verifiedRenderer)return false;
+    __try {
+        auto* budget=reinterpret_cast<float*>(reinterpret_cast<unsigned char*>(verifiedRenderer)+kTextureStreamingBudgetRva);
+        if(!TextureStreamingPlausibleBudget(*budget))return false;
+        *budget=ms;return true;
+    } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
+inline void Present() noexcept {
+    if(!native_gpu_storage::available.load(std::memory_order_relaxed))return;
+    if(GetFGTextureStreamingBudgetMs()!=0){boosted=false;return;} // explicit menu value: leave it alone
+    LARGE_INTEGER q{};QueryPerformanceCounter(&q);
+    if(!frequency){LARGE_INTEGER f{};QueryPerformanceFrequency(&f);frequency=f.QuadPart;windowStart=reportStart=q.QuadPart;}
+    const unsigned long long offered=native_gpu_storage::offered.load(std::memory_order_relaxed);
+    const unsigned long long pending=native_gpu_storage::pending.load(std::memory_order_relaxed);
+    if(!haveOffered){lastOffered=offered;haveOffered=true;}
+    const unsigned long long fresh=offered-lastOffered;lastOffered=offered;
+    windowOffered+=fresh;requests+=fresh;
+    if(q.QuadPart-windowStart>=frequency/4){
+        if(windowOffered>=kBurstRequests)boostUntil=q.QuadPart+frequency*3/2;
+        windowOffered=0;windowStart=q.QuadPart;
+    }
+    if(pending>=16)boostUntil=q.QuadPart+frequency*3/2;
+    const bool want=q.QuadPart<boostUntil;
+    if(want!=boosted&&Set(want?kBoostMs:kBaseMs)){boosted=want;if(want)++boosts;}
+    ++frames;if(boosted)++boostedFrames;
+    if(q.QuadPart-reportStart>=10*frequency){
+        Log("STREAMING_ADAPTIVE_R519 window_s=10 frames=%llu boosted_frames=%llu boosts=%u requests=%llu base_ms=%.0f boost_ms=%.0f",
+            frames,boostedFrames,boosts,requests,double(kBaseMs),double(kBoostMs));
+        frames=boostedFrames=requests=0;boosts=0;reportStart=q.QuadPart;
+    }
+}
+}
 static void NativeCpuPoll(unsigned long long present) noexcept { native_cpu::Poll(present); native_directstorage::Poll(present); native_loader_trace::Poll(present); native_loader_early::Poll(present); native_texture_contract::Poll(present); native_gpu_storage::Poll(present); }
 #include "pt_reflection_loader.h"
 static const bool giPhaseFrameReaderRegistered=[] {gi_phase_audit::frameReader=[]() noexcept -> unsigned long long {unsigned long long frame=0;DWORD fault=0;return ReadEngineFrameSafe(&frame,&fault)?frame:0;};return true;}();
@@ -1655,7 +1700,7 @@ static BOOL CALLBACK Configure(PINIT_ONCE, PVOID, PVOID*) noexcept {
             unsigned(GetFGDirectStorageEnabled()),unsigned(storage_startup_policy::active));
         if(!steamTarget)Log("DIRECTSTORAGE_R258 disabled=unvalidated_storefront");
         Log("DIRECTSTORAGE_R258_INSTALL ready=%u",unsigned(storage_startup_policy::active));
-        Log("STREAMING_R229_INSTALL ready=%u",unsigned(steamTarget&&native_streaming_policy::Install(renderer,false)));
+        Log("STREAMING_R229_INSTALL ready=%u",unsigned(steamTarget&&native_streaming_policy::Install(renderer,true)));
         Log("STORAGE_DEFAULTS_R258 active=%u automatic_budget_ms=%u pinned_slices=%d latency=%u publication=%u asset_trace=%u cpu_timing=%u",
             unsigned(storage_startup_policy::active),1u,storage_startup_policy::pinnedSlices,
             unsigned(native_gpu_storage::traceLatency),unsigned(native_gpu_storage::publicationInstalled),unsigned(native_gpu_storage::assetTraceEnabled),unsigned(native_cpu::installed));
