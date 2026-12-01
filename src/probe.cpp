@@ -1169,6 +1169,7 @@ enum class Mode {Base,Boost,Heavy};
 inline LONGLONG frequency=0,windowStart=0,burstUntil=0,boostStart=0,cooldownUntil=0,reportStart=0;
 inline unsigned long long windowOffered=0,lastOffered=0,frames=0,boostFrames=0,heavyFrames=0,upgradeFrames=0,requests=0;
 inline unsigned boosts=0,maxBacklog=0;inline bool haveOffered=false;
+inline unsigned long long maxPendingBytes=0,capFrames=0;
 inline Mode mode=Mode::Base;inline float applied=0;
 inline bool Set(float ms) noexcept {
     if(applied==ms)return true;
@@ -1197,6 +1198,11 @@ inline void Present() noexcept {
         windowOffered=0;windowStart=now;
     }
     if(pending>=16)burstUntil=now+frequency*3/2;
+    { // R522: how often the native in-flight cap holds the selector back
+        const unsigned long long inflight=native_gpu_storage::PendingBytes();
+        if(inflight>maxPendingBytes)maxPendingBytes=inflight;
+        if(inflight>=static_cast<unsigned long long>(native_gpu_storage::pendingCapMb)*1048576ull)++capFrames;
+    }
     unsigned backlog=native_gpu_storage::LoaderBacklog();
     if(pending>backlog)backlog=unsigned(pending);
     if(backlog>maxBacklog)maxBacklog=backlog;
@@ -1212,8 +1218,9 @@ inline void Present() noexcept {
     mode=next;
     ++frames;if(mode==Mode::Boost)++boostFrames;if(mode==Mode::Heavy)++heavyFrames;if(upgrades)++upgradeFrames;
     if(now-reportStart>=10*frequency){
-        Log("STREAMING_ADAPTIVE_R519 window_s=10 frames=%llu boost_frames=%llu heavy_frames=%llu upgrade_frames=%llu boosts=%u requests=%llu max_backlog=%u sharpening=%u base_ms=1 boost_ms=4 heavy_ms=8",
-            frames,boostFrames,heavyFrames,upgradeFrames,boosts,requests,maxBacklog,sharpening);
+        Log("STREAMING_ADAPTIVE_R519 window_s=10 frames=%llu boost_frames=%llu heavy_frames=%llu upgrade_frames=%llu boosts=%u requests=%llu max_backlog=%u sharpening=%u max_inflight_mb=%.1f cap_mb=%u frames_at_cap=%llu base_ms=1 boost_ms=4 heavy_ms=8",
+            frames,boostFrames,heavyFrames,upgradeFrames,boosts,requests,maxBacklog,sharpening,double(maxPendingBytes)/1048576.0,native_gpu_storage::pendingCapMb,capFrames);
+        maxPendingBytes=capFrames=0;
         frames=boostFrames=heavyFrames=upgradeFrames=requests=0;boosts=0;maxBacklog=0;reportStart=now;
     }
 }

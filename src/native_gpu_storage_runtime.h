@@ -4,6 +4,8 @@
 #include <string>
 #include <new>
 #include <algorithm>
+#include <cstdint>
+#include <cstdlib>
 #include "storage_latency.h"
 #include "storage_publication_tracker.h"
 #include "storage_asset_trace.h"
@@ -180,7 +182,58 @@ inline unsigned LoaderBacklog(){
         return queued<100000&&completions<100000?queued+completions:0;} // implausible: ignore
     __except(EXCEPTION_EXECUTE_HANDLER){return 0;}
 }
+// R522: the native selector stops issuing texture requests while more than
+// 25 MiB (0x1900000) of loads are in flight (global pending bytes at renderer
+// +0x90F0E8). That cap suits a slow disk; with DirectStorage finishing loads
+// quickly it throttles bursts. The selector (RVA 15A5E0..15AB30) is scanned
+// for the immediate, the instruction is checked to be a 64-bit compare, and
+// only a unique match is raised. In-flight loads are transient, not resident.
+inline constexpr unsigned kNativePendingCap=0x1900000u;
+inline unsigned pendingCapMb=25;inline bool pendingCapPatched=false;
+inline unsigned long long PendingBytes(){
+    if(!renderer)return 0;
+    __try{return Field(renderer,0x90f0e8);}__except(EXCEPTION_EXECUTE_HANDLER){return 0;}
+}
+inline bool RaisePendingCap(unsigned newMb){
+    if(!renderer||!newMb||newMb<=25||newMb>256)return false;
+    unsigned char* begin=renderer+0x15a5e0;unsigned char* end=renderer+0x15ab30;
+    unsigned char* site=nullptr;unsigned matches=0;unsigned char prefix[4]{};
+    __try{
+        for(unsigned char* p=begin+3;p+4<=end;++p){
+            unsigned imm=0;memcpy(&imm,p,4);if(imm!=kNativePendingCap)continue;
+            // Accept: 48 3D imm32 (cmp rax), 48 81 F8+r imm32 (cmp r64), 48 81 3D d32 imm32 (cmp [rip+d32]).
+            const bool cmpRax=p[-2]==0x48&&p[-1]==0x3d;
+            const bool cmpReg=(p[-3]==0x48||p[-3]==0x49)&&p[-2]==0x81&&(p[-1]&0xf8)==0xf8;
+            const bool cmpMem=p>=begin+7&&p[-7]==0x48&&p[-6]==0x81&&p[-5]==0x3d;
+            ++matches;
+            if(cmpRax||cmpReg||cmpMem){site=p;memcpy(prefix,p-3,3);}
+        }
+    }__except(EXCEPTION_EXECUTE_HANDLER){Log("TEXTURE_PENDING_CAP_R522 raised=0 reason=scan_fault");return false;}
+    if(matches!=1||!site){Log("TEXTURE_PENDING_CAP_R522 raised=0 reason=site matches=%u compare=%u",matches,unsigned(site!=nullptr));return false;}
+    const unsigned replacement=newMb*1024u*1024u;
+    DWORD old=0;if(!VirtualProtect(site,4,PAGE_EXECUTE_READWRITE,&old)){Log("TEXTURE_PENDING_CAP_R522 raised=0 reason=protect");return false;}
+    bool ok=false;
+    const auto addr=reinterpret_cast<std::uintptr_t>(site);
+    if((addr&7)<=4){ // the immediate sits inside one aligned 8-byte word: swap it atomically
+        auto* word=reinterpret_cast<volatile LONG64*>(addr&~std::uintptr_t(7));
+        LONG64 expected=*word,desired=expected;
+        memcpy(reinterpret_cast<unsigned char*>(&desired)+(addr&7),&replacement,4);
+        unsigned check=0;memcpy(&check,reinterpret_cast<unsigned char*>(&expected)+(addr&7),4);
+        ok=check==kNativePendingCap&&InterlockedCompareExchange64(word,desired,expected)==expected;
+    }
+    FlushInstructionCache(GetCurrentProcess(),site,4);
+    DWORD ignored=0;VirtualProtect(site,4,old,&ignored);
+    if(ok){pendingCapPatched=true;pendingCapMb=newMb;}
+    Log("TEXTURE_PENDING_CAP_R522 raised=%u native_mb=25 new_mb=%u rva=0x%llX encoding=%02X%02X%02X",unsigned(ok),newMb,
+        static_cast<unsigned long long>(site-renderer),prefix[0],prefix[1],prefix[2]);
+    return ok;
+}
 inline bool InstallUpgrade(){
+    {   // R522: raise the in-flight cap (default 64 MiB; CONTROLFG_PENDING_CAP_MB=26..256, 25 or 0 keeps native).
+        char text[8]{};const DWORD n=GetEnvironmentVariableA("CONTROLFG_PENDING_CAP_MB",text,sizeof(text));
+        const unsigned mb=n&&n<8?unsigned(strtoul(text,nullptr,10)):64u;
+        if(mb>25)RaisePendingCap(mb);else Log("TEXTURE_PENDING_CAP_R522 raised=0 reason=disabled");
+    }
     if(!storage_startup_policy::EnvironmentFlag("CONTROLFG_TEXTURE_UPGRADE_GATE",false)){
         upgradePrepared=upgradePatch.Prepare(renderer+0x15aa90);
         Log("TEXTURE_UPGRADE_R519 prepared=%u mode=adaptive_windows",unsigned(upgradePrepared));
