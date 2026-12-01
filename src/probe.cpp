@@ -1150,47 +1150,69 @@ static bool Exchange(Patch& p, bool install) {
 #include "native_loader_early_runtime.h"
 #include "native_texture_contract_runtime.h"
 #include "native_gpu_storage_runtime.h"
-// R519 adaptive texture streaming budget. With the menu on Automatic, the game
-// runs at its own 1 ms budget and is raised to 4 ms only while texture
-// requests are arriving (seen through DirectStorage), then drops back 1.5 s
-// after the burst ends. Frames without streaming work pay nothing extra.
+// R519 adaptive texture streaming. With the menu budget on Automatic and
+// DirectStorage active:
+//  - normal play: the game's own 1 ms budget, upgrade patch off;
+//  - request burst (>= 24 requests per 250 ms or 16+ pending): 4 ms, with the
+//    upgrade patch on for the first 3 s; capped at 6 s, then a 3 s cooldown;
+//  - heavy load (loader backlog or DirectStorage pending >= 256, e.g. loading
+//    screens and area streaming): 8 ms with upgrades on, no cap.
+// Frames without streaming work pay nothing extra.
 namespace streaming_adaptive {
-inline constexpr float kBaseMs=1.f,kBoostMs=4.f;
-inline constexpr unsigned long long kBurstRequests=24; // per 250 ms window (~100/s)
-inline LONGLONG frequency=0,windowStart=0,boostUntil=0,boostStart=0,reportStart=0;
-inline unsigned long long windowOffered=0,lastOffered=0,frames=0,boostedFrames=0,requests=0;
-inline unsigned boosts=0;inline bool boosted=false,haveOffered=false;
+inline constexpr float kBaseMs=1.f,kBoostMs=4.f,kHeavyMs=8.f;
+inline constexpr unsigned long long kBurstRequests=24;
+inline constexpr unsigned kHeavyBacklog=256;
+enum class Mode {Base,Boost,Heavy};
+inline LONGLONG frequency=0,windowStart=0,burstUntil=0,boostStart=0,cooldownUntil=0,reportStart=0;
+inline unsigned long long windowOffered=0,lastOffered=0,frames=0,boostFrames=0,heavyFrames=0,upgradeFrames=0,requests=0;
+inline unsigned boosts=0,maxBacklog=0;inline bool haveOffered=false;
+inline Mode mode=Mode::Base;inline float applied=0;
 inline bool Set(float ms) noexcept {
+    if(applied==ms)return true;
     if(!verifiedRenderer)return false;
     __try {
         auto* budget=reinterpret_cast<float*>(reinterpret_cast<unsigned char*>(verifiedRenderer)+kTextureStreamingBudgetRva);
         if(!TextureStreamingPlausibleBudget(*budget))return false;
-        *budget=ms;return true;
+        *budget=ms;applied=ms;return true;
     } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 inline void Present() noexcept {
     if(!native_gpu_storage::available.load(std::memory_order_relaxed))return;
-    if(GetFGTextureStreamingBudgetMs()!=0){boosted=false;return;} // explicit menu value: leave it alone
-    LARGE_INTEGER q{};QueryPerformanceCounter(&q);
-    if(!frequency){LARGE_INTEGER f{};QueryPerformanceFrequency(&f);frequency=f.QuadPart;windowStart=reportStart=q.QuadPart;}
+    if(GetFGTextureStreamingBudgetMs()!=0){ // explicit menu value: leave the budget alone
+        if(mode!=Mode::Base){native_gpu_storage::SetUpgrades(false);mode=Mode::Base;}
+        applied=0;return;
+    }
+    LARGE_INTEGER q{};QueryPerformanceCounter(&q);const LONGLONG now=q.QuadPart;
+    if(!frequency){LARGE_INTEGER f{};QueryPerformanceFrequency(&f);frequency=f.QuadPart;windowStart=reportStart=now;}
     const unsigned long long offered=native_gpu_storage::offered.load(std::memory_order_relaxed);
     const unsigned long long pending=native_gpu_storage::pending.load(std::memory_order_relaxed);
     if(!haveOffered){lastOffered=offered;haveOffered=true;}
     const unsigned long long fresh=offered-lastOffered;lastOffered=offered;
     windowOffered+=fresh;requests+=fresh;
-    if(q.QuadPart-windowStart>=frequency/4){
-        if(windowOffered>=kBurstRequests)boostUntil=q.QuadPart+frequency*3/2;
-        windowOffered=0;windowStart=q.QuadPart;
+    if(now-windowStart>=frequency/4){
+        if(windowOffered>=kBurstRequests)burstUntil=now+frequency*3/2;
+        windowOffered=0;windowStart=now;
     }
-    if(pending>=16)boostUntil=q.QuadPart+frequency*3/2;
-    const bool want=q.QuadPart<boostUntil;
-    if(want!=boosted&&Set(want?kBoostMs:kBaseMs)){boosted=want;if(want)++boosts;}
-    ++frames;if(boosted)++boostedFrames;
-    if(q.QuadPart-reportStart>=10*frequency){
-        Log("STREAMING_ADAPTIVE_R519 window_s=10 frames=%llu boosted_frames=%llu boosts=%u requests=%llu base_ms=%.0f boost_ms=%.0f",
-            frames,boostedFrames,boosts,requests,double(kBaseMs),double(kBoostMs));
-        frames=boostedFrames=requests=0;boosts=0;reportStart=q.QuadPart;
+    if(pending>=16)burstUntil=now+frequency*3/2;
+    unsigned backlog=native_gpu_storage::LoaderBacklog();
+    if(pending>backlog)backlog=unsigned(pending);
+    if(backlog>maxBacklog)maxBacklog=backlog;
+    Mode next=Mode::Base;
+    if(backlog>=kHeavyBacklog)next=Mode::Heavy;
+    else if(now<burstUntil&&now>=cooldownUntil)next=Mode::Boost;
+    if(next==Mode::Boost&&mode!=Mode::Boost){boostStart=now;++boosts;}
+    if(next==Mode::Boost&&now-boostStart>=6*frequency){next=Mode::Base;cooldownUntil=now+3*frequency;}
+    const bool upgrades=next==Mode::Heavy||(next==Mode::Boost&&now-boostStart<3*frequency);
+    Set(next==Mode::Heavy?kHeavyMs:next==Mode::Boost?kBoostMs:kBaseMs);
+    native_gpu_storage::SetUpgrades(upgrades);
+    mode=next;
+    ++frames;if(mode==Mode::Boost)++boostFrames;if(mode==Mode::Heavy)++heavyFrames;if(upgrades)++upgradeFrames;
+    if(now-reportStart>=10*frequency){
+        Log("STREAMING_ADAPTIVE_R519 window_s=10 frames=%llu boost_frames=%llu heavy_frames=%llu upgrade_frames=%llu boosts=%u requests=%llu max_backlog=%u base_ms=1 boost_ms=4 heavy_ms=8",
+            frames,boostFrames,heavyFrames,upgradeFrames,boosts,requests,maxBacklog);
+        frames=boostFrames=heavyFrames=upgradeFrames=requests=0;boosts=0;maxBacklog=0;reportStart=now;
     }
+}
 }
 }
 static void NativeCpuPoll(unsigned long long present) noexcept { native_cpu::Poll(present); native_directstorage::Poll(present); native_loader_trace::Poll(present); native_loader_early::Poll(present); native_texture_contract::Poll(present); native_gpu_storage::Poll(present); }

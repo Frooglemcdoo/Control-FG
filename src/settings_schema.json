@@ -278,7 +278,7 @@
       "id": 10008,
       "localizationKey": "TEXTURE",
       "label": "Texture Streaming Budget",
-      "description": "How much time per frame the game may spend deciding which textures to load and preparing them. Automatic uses the game's 1 ms and briefly raises it to 4 ms while textures are being requested (with DirectStorage on). Fixed values make textures sharpen sooner but cost frame rate; 2 or 3 ms is a good middle ground. Applies immediately.",
+      "description": "How much time per frame the game may spend deciding which textures to load and preparing them. Automatic uses the game's 1 ms, raises it briefly while textures are being requested and further during heavy loading (with DirectStorage on). Fixed values make textures sharpen sooner but cost frame rate; 2 or 3 ms is a good middle ground. Applies immediately.",
       "type": "choice",
       "default": 0,
       "choices": [

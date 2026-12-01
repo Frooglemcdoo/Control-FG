@@ -161,8 +161,32 @@ inline bool RequestLevelHook(void* texture,int level){
     if(epoch){row.end=ClockUs();row.result=int(result);row.after=SelectionState(texture);SelectionEnd(epoch,row);}SetLastError(error);return result;
 }
 inline native_texture_upgrade::Patch upgradePatch;
+// R519: the upgrade patch is prepared at startup but only switched on in
+// short windows by streaming_adaptive (bursts and heavy loads), so textures
+// sharpen quickly without the constant reload churn of an always-on patch.
+// CONTROLFG_TEXTURE_UPGRADE_GATE=1 restores the old always-on behaviour.
+inline bool upgradePrepared=false,upgradeAlwaysOn=false;
+inline std::atomic<void*> loaderOwner{nullptr};
+inline bool SetUpgrades(bool on){
+    if(!upgradePrepared||upgradeAlwaysOn||upgradePatch.changed==on)return upgradePatch.changed==on;
+    const bool ok=upgradePatch.Exchange(on);
+    if(!upgradePatch.healthy&&upgradePatch.changed){upgradePatch.Exchange(false);upgradePrepared=false;Log("TEXTURE_UPGRADE_R519 disabled=protection");}
+    return ok;
+}
+// Files queued (0x528) plus pending completions (0x818) on the native loader.
+inline unsigned LoaderBacklog(){
+    void* owner=loaderOwner.load(std::memory_order_relaxed);if(!owner)return 0;
+    __try{const unsigned queued=Dword(owner,0x528),completions=Dword(owner,0x818);
+        return queued<100000&&completions<100000?queued+completions:0;} // implausible: ignore
+    __except(EXCEPTION_EXECUTE_HANDLER){return 0;}
+}
 inline bool InstallUpgrade(){
-    if(!storage_startup_policy::EnvironmentFlag("CONTROLFG_TEXTURE_UPGRADE_GATE",false))return false;
+    if(!storage_startup_policy::EnvironmentFlag("CONTROLFG_TEXTURE_UPGRADE_GATE",false)){
+        upgradePrepared=upgradePatch.Prepare(renderer+0x15aa90);
+        Log("TEXTURE_UPGRADE_R519 prepared=%u mode=adaptive_windows",unsigned(upgradePrepared));
+        return upgradePrepared;
+    }
+    upgradeAlwaysOn=true;
     if(!upgradePatch.Prepare(renderer+0x15aa90)||!upgradePatch.Exchange(true)){
         Log("TEXTURE_UPGRADE_R258 installed=0 reason=site_or_exchange");return false;
     }
@@ -406,6 +430,7 @@ using DescribeFn=bool(*)(void*,unsigned,U64,Job&);using ResolveFn=bool(*)(const 
 inline DescribeFn describe=&Describe;inline ResolveFn resolve=&Resolve;
 inline std::int64_t RequestHook(void* owner,const char* name,void* texture,U64 offset,U64 size,char* buffer,int thread,int priority,bool flag,void* user){
     const DWORD incoming=GetLastError();const U64 requested=traceLatency?ClockUs():0;++offered;
+    loaderOwner.store(owner,std::memory_order_relaxed);
     const auto fresh=allocation;allocation={};
     RegisterSelection(texture,name);
     const auto level=static_cast<unsigned>(reinterpret_cast<U64>(user));
