@@ -101,7 +101,6 @@ static void Dispatch(void* model, int id, int value, PropertyFn original) {
             Log("STORAGE_MENU_R511 received=1 value=%d menu_ready=%u ok=%u",value,unsigned(ready),unsigned(ok));
             Notify(model,id,ok);
             Emit(model,ok?"CFG_STORAGE_SAVED":"CFG_STORAGE_FAILED");
-            Sync(model); // R514: push the live value so the checkbox redraws now.
             return;
         }
         const bool ok = fgNativeMenuReady.load() && Apply(id,value);
