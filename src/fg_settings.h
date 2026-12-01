@@ -109,14 +109,23 @@ static bool FGSettingsResolveSettingsPath() noexcept {
     if (!CreateDirectoryW(dir.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) return false;
     fgSettingsPath = dir + L"\\settings-mfg-test.ini";
     const std::wstring originalSettings=dir+L"\\settings.ini";
-    CopyFileW(originalSettings.c_str(),fgSettingsPath.c_str(),TRUE);
+    // R514: record whether the settings file existed; if it was missing, the
+    // old settings.ini is copied in and its DirectStorage value wins.
+    const bool existed=GetFileAttributesW(fgSettingsPath.c_str())!=INVALID_FILE_ATTRIBUTES;
+    const bool copied=!existed&&CopyFileW(originalSettings.c_str(),fgSettingsPath.c_str(),TRUE)!=FALSE;
+    Log("FG_SETTINGS_PATH_R514 path=%ls existed=%u copied_from_settings_ini=%u",fgSettingsPath.c_str(),unsigned(existed),unsigned(copied));
     return true;
 }
 
 static void FGSettingsLoadStoragePreference() noexcept {
     std::lock_guard<std::recursive_mutex> lock(fgSettingsMutex);
     if(FGSettingsResolveSettingsPath())
+    {
+        wchar_t raw[16]{};
+        GetPrivateProfileStringW(L"DirectStorage",L"Enabled",L"<missing>",raw,16,fgSettingsPath.c_str());
         fgDirectStorageEnabled=GetPrivateProfileIntW(L"DirectStorage",L"Enabled",1,fgSettingsPath.c_str())!=0;
+        Log("STORAGE_PREFERENCE_R514 loaded=%u raw=%ls path=%ls",unsigned(fgDirectStorageEnabled.load()),raw,fgSettingsPath.c_str());
+    }
 }
 
 static unsigned FGSettingsReadStored(control_settings::Key key) noexcept {
@@ -201,6 +210,7 @@ static bool FGSettingsSaveSettingsNow() noexcept {
     // never cleared, so the INI was rewritten on every settings-timer tick.
     if (ok) WritePrivateProfileStringW(nullptr, nullptr, nullptr, fgSettingsPath.c_str());
 
+    Log("FG_SETTINGS_SAVE_R514 directstorage=%u",unsigned(GetFGDirectStorageEnabled()));
     Log("FG_SETTINGS_SAVE success=%u path=%ls selection=%s selected_code=%u target_policy=%s manual_target_fps=%u rr_enabled=%u rr_preset=%s rr_preset_value=%u texture_streaming_ms=%u vram_monitor=%u schema=10 ui=fg_full_rr_toggle_model_E_F",
         unsigned(ok), fgSettingsPath.c_str(), GetFGSelectionName(GetFGUserMultiplier()), GetFGUserMultiplier(),
         GetFGDynamicManualTargetFps() ? "manual" : "auto", GetFGDynamicManualTargetFps(), unsigned(control_rr::RRUserRequested()), control_rr::RRUserPresetLabel(), control_rr::RRUserPresetValue(), GetFGTextureStreamingBudgetMs(), unsigned(IsFGVramMonitorEnabled()));
@@ -232,6 +242,8 @@ static bool FGSettingsSetStoragePreference(unsigned requested) noexcept {
         Log("STORAGE_MENU_R511 saved=0 enabled=%u path=%ls",requested,fgSettingsPath.c_str());return false;
     }
     fgSettingsDirty=false;
+    const unsigned readBack=GetPrivateProfileIntW(L"DirectStorage",L"Enabled",99,fgSettingsPath.c_str());
+    Log("STORAGE_MENU_R514 read_back=%u",readBack);
     Log("STORAGE_MENU_R511 saved=1 enabled=%u previous=%u applies=next_launch path=%ls",requested,unsigned(previous),fgSettingsPath.c_str());
     return true;
 }

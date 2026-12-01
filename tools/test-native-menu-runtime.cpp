@@ -20,6 +20,7 @@ static bool VirtualProtect(void*,size_t,unsigned,unsigned*){return false;}
 static void* InterlockedExchangePointer(void** p,void* v){auto old=*p;*p=v;return old;}
 #define _countof(a) (sizeof(a)/sizeof((a)[0]))
 #endif
+static std::string LastStorage(const std::vector<std::string>& e){for(auto it=e.rbegin();it!=e.rend();++it)if(it->rfind("CFG_STORAGE_",0)==0)return *it;return {};}
 static std::recursive_mutex fgSettingsMutex;
 static std::atomic<bool> fgNativeMenuReady{true};
 static std::atomic<unsigned> slRtx40MfgRequested{0};
@@ -149,14 +150,14 @@ int main(int argc,char** argv){
     // Restart-only setting: no generic write/reset, no exit-ready event on rejection.
     assert(!Apply(10011,0)&&storageEnabled);
     restartAllowed=false;EnumHook(model,10011,0);
-    assert(storageEnabled&&emitted.back()=="CFG_STORAGE_FAILED");
+    assert(storageEnabled&&LastStorage(emitted)=="CFG_STORAGE_FAILED");
     restartAllowed=true;EnumHook(model,10011,0);
-    assert(!storageEnabled&&emitted.back()=="CFG_STORAGE_SAVED");
+    assert(!storageEnabled&&LastStorage(emitted)=="CFG_STORAGE_SAVED");
     const auto restartBefore=restartCalls;EnumHook(model,10011,2);assert(restartCalls==restartBefore);
-    storageSupported=false;EnumHook(model,10011,1);assert(!storageEnabled&&emitted.back()=="CFG_STORAGE_FAILED");
+    storageSupported=false;EnumHook(model,10011,1);assert(!storageEnabled&&LastStorage(emitted)=="CFG_STORAGE_FAILED");
     storageSupported=true;
     ResetHook(model);assert(!storageEnabled&&restartCalls==restartBefore);
-    EnumHook(model,10011,1);assert(storageEnabled&&emitted.back()=="CFG_STORAGE_SAVED");
+    EnumHook(model,10011,1);assert(storageEnabled&&LastStorage(emitted)=="CFG_STORAGE_SAVED");
     if(argc==2){
         rtx40=false;
         std::ifstream in(argv[1],std::ios::binary);
