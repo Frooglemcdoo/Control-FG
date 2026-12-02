@@ -13,6 +13,9 @@ which cannot work where the emitter is not where the visible light enters.)
 import argparse, base64, hashlib, json, re, subprocess
 from pathlib import Path
 from rt_spot_centered_reuse import reuse_centered_rays, TRACE
+from rt_spot_endpoint import llvm_float
+FLOAT_MAX = llvm_float(3.4028234663852886e38)
+NEG_FLOAT_MAX = llvm_float(-3.4028234663852886e38)
 
 # Apex-to-emitter distance thresholds (world units, metres in Northlight) and their squares.
 VARIANTS = ((0.25, '6.250000e-02'), (1.0, '1.000000e+00'), (4.0, '1.600000e+01'), (16.0, '2.560000e+02'))
@@ -38,6 +41,8 @@ def mix(source, full_source, threshold2):
     centers = emitter_center_names(full_source)
     for axis in 'xyz':
         assert f'  %Projection{axis} = ' in source, 'projection apex missing'
+        assert f'  %ClipNormal{axis} = ' in source, 'authored clip normal missing'
+    assert '  %ClipStart = ' in source and '  %ClipReceiverValid = ' in source, 'authored clip plane missing'
     # The projection shader was derived from the emitter shader; the emitter
     # position values must still be defined identically.
     for name in centers:
@@ -69,7 +74,26 @@ def mix(source, full_source, threshold2):
         '  %SpotMixEmitLength = call float @dx.op.unary.f32(i32 24, float %SpotMixEmitXYZ)  ; Sqrt(value)',
         '  %SpotMixEmitNonzero = fcmp fast ogt float %SpotMixEmitLength, 0.000000e+00',
         '  %SpotMixEmitDivisor = select i1 %SpotMixEmitNonzero, float %SpotMixEmitLength, float 1.000000e+00',
-        '  %SpotMixEmitMax = fmul fast float %SpotMixEmitLength, 0x3FEFFFFE00000000',
+        '  %SpotMixEmitOriginalMax = fmul fast float %SpotMixEmitLength, 0x3FEFFFFE00000000',
+    ]
+    # Same authored near-plane clip as the EMITTER raygen (rt_spot_authored_clip):
+    # the ray stops at the light's near plane instead of hitting its housing.
+    emit += [f'  %SpotMixEmitAxis{axis} = fmul float %SpotMixEmit{axis}, %ClipNormal{axis}' for axis in 'xyz']
+    emit += [
+        '  %SpotMixEmitAxisXY = fadd float %SpotMixEmitAxisx, %SpotMixEmitAxisy',
+        '  %SpotMixEmitAxisDelta = fadd float %SpotMixEmitAxisXY, %SpotMixEmitAxisz',
+        '  %SpotMixEmitPlaneEnd = fadd float %ClipStart, %SpotMixEmitAxisDelta',
+        '  %SpotMixEmitEndNegative = fcmp olt float %SpotMixEmitPlaneEnd, 0.000000e+00',
+        f'  %SpotMixEmitEndFinite = fcmp ogt float %SpotMixEmitPlaneEnd, {NEG_FLOAT_MAX}',
+        '  %SpotMixEmitEndValid = and i1 %SpotMixEmitEndNegative, %SpotMixEmitEndFinite',
+        '  %SpotMixEmitCrossing = and i1 %ClipReceiverValid, %SpotMixEmitEndValid',
+        '  %SpotMixEmitDenominator = fsub float %ClipStart, %SpotMixEmitPlaneEnd',
+        f'  %SpotMixEmitDenominatorFinite = fcmp olt float %SpotMixEmitDenominator, {FLOAT_MAX}',
+        '  %SpotMixEmitClipValid = and i1 %SpotMixEmitCrossing, %SpotMixEmitDenominatorFinite',
+        '  %SpotMixEmitSafeDenominator = select i1 %SpotMixEmitClipValid, float %SpotMixEmitDenominator, float 1.000000e+00',
+        '  %SpotMixEmitFraction = fdiv float %ClipStart, %SpotMixEmitSafeDenominator',
+        '  %SpotMixEmitClipped = fmul float %SpotMixEmitOriginalMax, %SpotMixEmitFraction',
+        '  %SpotMixEmitMax = select i1 %SpotMixEmitClipValid, float %SpotMixEmitClipped, float %SpotMixEmitOriginalMax',
     ]
     for axis, fallback in (('x', '0.000000e+00'), ('y', '0.000000e+00'), ('z', '1.000000e+00')):
         emit += [
