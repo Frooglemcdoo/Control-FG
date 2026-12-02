@@ -83,6 +83,9 @@ static unsigned int RREvaluationEntry(unsigned int branch, ID3D12GraphicsCommand
                 RRNativeParameterApi{parameters}.Resource("Color",blended);jesseColor=in.color;
             }
         }
+        // R546 CHAR GI: publish this frame's character mask for next frame's GI.
+        if(guides&&char_gi::mode.load(std::memory_order_relaxed))
+            CharGIMaskBeforeEvaluation(list,RRDiffuseCharacterCurrent(in.frame,in.width,in.height),in.width,in.height,in.frame);
         // Responsivity is supported only by F. Always clear it on other presets.
         if(activePreset!=control_rr::RRPresetF)bindings.responsivity=nullptr;
         if(guides&&(call<=4||(call%240)==0))Log("RR_HAIR_RESPONSIVITY frame=%llu mask=%p preset=%u source=same_frame_slot range=minus075_to_zero skin_mask=zero",in.frame,bindings.responsivity,activePreset);

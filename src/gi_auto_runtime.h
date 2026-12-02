@@ -1,4 +1,5 @@
 #pragma once
+#include "char_gi_shared.h"
 #include "gi_auto_dispatch_bridge.h"
 #ifdef CONTROL_GI_AUTO_TARGETS
 #include "gi_reuse/d3d12_auto_invocation.h"
@@ -332,7 +333,10 @@ inline bool NativePost(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z)noex
   const unsigned fix=gi_auto_capture::nativeFix.load(std::memory_order_relaxed);
   despeckle=fix==1u;history=fix==2u;
  }
- if((!despeckle&&!history)||!list||z!=1||native_lighting::gi_compute_hooks::Muted())return false;
+ // R546 CHAR GI: needs a character mask written by RR within the last 250 ms.
+ const bool charWanted=char_gi::mode.load(std::memory_order_relaxed)!=0u&&char_gi::buffer.load(std::memory_order_acquire)!=0&&
+  GetTickCount64()-char_gi::lastTick.load(std::memory_order_acquire)<250ull;
+ if((!despeckle&&!history&&!charWanted)||!list||z!=1||native_lighting::gi_compute_hooks::Muted())return false;
  UINT mode=0,modeBytes=sizeof(mode);
  if(FAILED(list->GetPrivateData(native_lighting::gi_evaluator::kMode,&modeBytes,&mode))||modeBytes!=sizeof(mode)||!mode)return false;
  gi_reuse::ComputeBindingSnapshot bindings;UINT64 ignored=0;
@@ -351,6 +355,15 @@ inline bool NativePost(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z)noex
   if(created)Log("GI_HISTORY_R540 buffer width=%u height=%u bytes=%llu",x*8u,y*16u,gi_reuse::D3D12AutoPipelineBundle::HistoryBytes(x*8u,y*16u));
   if(address){native_lighting::gi_compute_hooks::Mute mute;ok=bundle->history.RecordNative(cmd.Get(),bindings,x,y,address);}
   const auto n=++gi_auto_capture::historyRecorded;if(n<=2||n%3600==0)Log("GI_HISTORY_R540 recorded=%u path=native count=%llu",unsigned(ok),n);
+ }
+ if(charWanted&&bundle->charGIReady){
+  const auto address=char_gi::buffer.load(std::memory_order_acquire);bool tile=false,apply=false;
+  cmd->ResourceBarrier(1,&b);
+  {native_lighting::gi_compute_hooks::Mute mute;tile=bundle->charTile.RecordNative(cmd.Get(),bindings,x,y,address);}
+  cmd->ResourceBarrier(1,&b);
+  if(tile){native_lighting::gi_compute_hooks::Mute mute;apply=bundle->charApply.RecordNative(cmd.Get(),bindings,x,y,address);}
+  const auto n=++char_gi::applied;if(n<=4||n%3600==0)Log("CHAR_GI_R546 recorded=%u path=native mode=%u count=%llu groups=%ux%u",unsigned(tile&&apply),char_gi::mode.load(),n,x,y);
+  ok=ok||(tile&&apply);
  }
  cmd->ResourceBarrier(1,&b);
  return ok;

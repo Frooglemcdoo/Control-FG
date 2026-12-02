@@ -5,6 +5,13 @@
 #include "rr_lighting_diagnostic.h"
 #include "rr_hair_opacity.h"
 #include "rr_character_base_albedo.h"
+// R546 CHAR GI: the character coverage replay covers the whole character
+// (skin, cloth, hair, eyes) while CHAR GI is on; skin only otherwise.
+static bool RRCharacterMaskKind(std::uint8_t kind) noexcept {
+    using A=control_rr_albedo::MaterialAdmission;
+    if(kind==static_cast<std::uint8_t>(A::Character))return true;
+    return char_gi::mode.load(std::memory_order_relaxed)!=0&&(kind==static_cast<std::uint8_t>(A::Cloth)||kind==static_cast<std::uint8_t>(A::Hair)||kind==static_cast<std::uint8_t>(A::Eye));
+}
 // Recurring native albedo replay. CPU draw data lives only through its join.
 // Targets resize only after native CPU join and post-Present GPU retirement.
 enum class RRDiffuseStage {Idle,Recording,Joined,Stopped};
@@ -193,7 +200,7 @@ static void RRDiffusePrepare(void* callback,void* table) noexcept {
         for(size_t i=0;i<c->replay.familyKinds.size();++i){
             const auto kind=c->replay.familyKinds[i];
             if(kind<7)++familyCounts[kind];
-            if(kind==2){
+            if(RRCharacterMaskKind(kind)){
                 ++characterBatches;
                 const auto& batch=c->replay.batches[i];
                 if(batch.instanceCount>0)characterInstances+=static_cast<unsigned long long>(batch.instanceCount);
@@ -234,7 +241,7 @@ static void RRDiffusePrepare(void* callback,void* table) noexcept {
             c->characterReplay.sourceIndices.reserve(characterBatches);
             c->characterReplay.familyKinds.reserve(characterBatches);
             for(size_t i=0;i<c->replay.familyKinds.size();++i){
-                if(c->replay.familyKinds[i]!=static_cast<std::uint8_t>(control_rr_albedo::MaterialAdmission::Character))continue;
+                if(!RRCharacterMaskKind(c->replay.familyKinds[i]))continue;
                 c->characterReplay.batches.push_back(c->replay.batches[i]);
                 c->characterReplay.sourceIndices.push_back(c->replay.sourceIndices[i]);
                 c->characterReplay.familyKinds.push_back(c->replay.familyKinds[i]);

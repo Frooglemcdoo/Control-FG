@@ -1,4 +1,5 @@
 #pragma once
+#include "../char_gi_shared.h"
 #include "motion_export_lease.h"
 #include "d3d12_auto_pipeline_bundle.h"
 #include "d3d12_auto_raygen.h"
@@ -204,6 +205,16 @@ public:
     const bool ok=pipelines->history.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,address);
     const auto n=++gi_auto_capture::historyRecorded;if(n<=2||n%3600==0)Log("GI_HISTORY_R540 recorded=%u path=owned count=%llu",unsigned(ok),n);
    }
+  }
+  // R546 CHAR GI on the owned path (2/4 rays).
+  if(char_gi::mode.load(std::memory_order_relaxed)&&pipelines->charGIReady&&!pixelBytes&&!sceneAudit&&
+     char_gi::buffer.load(std::memory_order_acquire)&&GetTickCount64()-char_gi::lastTick.load(std::memory_order_acquire)<250ull){
+   const auto address=char_gi::buffer.load(std::memory_order_acquire);
+   D3D12_RESOURCE_BARRIER all{};all.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;all.UAV.pResource=nullptr;list->ResourceBarrier(1,&all);
+   bool ok=pipelines->charTile.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,address);
+   list->ResourceBarrier(1,&all);
+   if(ok)ok=pipelines->charApply.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,address);
+   const auto n=++char_gi::applied;if(n<=4||n%3600==0)Log("CHAR_GI_R546 recorded=%u path=owned mode=%u count=%llu",unsigned(ok),char_gi::mode.load(),n);
   }
   timing.Mark(list,3);
 #ifdef CONTROL_GI_REGIONAL

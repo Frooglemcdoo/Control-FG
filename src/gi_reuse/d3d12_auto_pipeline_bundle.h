@@ -29,6 +29,9 @@ public:
  // R540 GI history: pipeline and its buffer (2 colour+depth slots, 8 B/px, plus
  // two matrix records). Grid dims are rounded up to whole 8x16 groups.
  D3D12AutoEvaluator history;
+ // R546 CHAR GI: tile average + apply on character pixels (shared buffer at u1 space19).
+ D3D12AutoEvaluator charTile,charApply;
+ bool charGIReady=false;
  bool historyReady=false;
  std::mutex historyMutex;
  Microsoft::WRL::ComPtr<ID3D12Resource> historyBuffer;

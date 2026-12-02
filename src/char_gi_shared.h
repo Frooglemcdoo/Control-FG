@@ -1,0 +1,19 @@
+#pragma once
+#include <atomic>
+// R546 CHAR GI: shared state between the RR stage (writes the character mask
+// into one GPU buffer) and the GI stage (next frame: replaces GI on character
+// pixels). Buffer layout, 32-bit words:
+//   [0..15]  header: 0 mode (0 skip, 1 smooth, 2 off), 1 width, 2 height, 3 words per row, 4 frame
+//   [16..)   mask: 1 bit per pixel, row-major, (width+31)/32 words per row
+//   [tiles)  per 8x16 tile: char rgb, char count, all rgb, all count (floats)
+namespace char_gi {
+inline std::atomic<unsigned> mode{1}; // F10 CHAR GI: 0 FULL (unchanged), 1 SMOOTH, 2 OFF
+inline std::atomic<unsigned long long> buffer{0};   // GPU virtual address, 0 = none
+inline std::atomic<unsigned long long> lastTick{0}; // GetTickCount64 of the last mask write
+inline std::atomic<unsigned long long> applied{0},skipped{0};
+constexpr unsigned kHeaderWords=16;
+inline unsigned long long Bytes(unsigned w,unsigned h)noexcept{
+ const unsigned long long words=(w+31u)/32u,tiles=1ull*((w+7u)/8u)*((h+15u)/16u);
+ return (kHeaderWords+words*h+tiles*8ull)*4ull;
+}
+}
