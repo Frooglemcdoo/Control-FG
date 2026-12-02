@@ -129,7 +129,15 @@ inline void STDMETHODCALLTYPE SetStateHook(ID3D12GraphicsCommandList4* list,ID3D
     if (const auto observer = onState.load()) observer(list,state);
     if(control_diagnostics::Active() && stateBindings.fetch_add(1)<128) Trace("rt_state_bound list=%p state=%p",list,state);
 }
-inline bool rt_spot_runtime_active_for_cost() noexcept; // defined after rt_spot_runtime (R531)
+// R531 cost timer hooks (set by the DLL; tests leave them null).
+using CostBegin = unsigned (*)(ID3D12GraphicsCommandList*,unsigned) noexcept;
+using CostEnd = void (*)(ID3D12GraphicsCommandList*,unsigned) noexcept;
+using SpotActive = bool (*)() noexcept;
+inline std::atomic<CostBegin> costBegin{nullptr};
+inline std::atomic<CostEnd> costEnd{nullptr};
+inline std::atomic<SpotActive> spotActive{nullptr};
+inline unsigned CostStart(ID3D12GraphicsCommandList* list,unsigned stage) noexcept {const auto f=costBegin.load(std::memory_order_relaxed);return f?f(list,stage):0u;}
+inline void CostStop(ID3D12GraphicsCommandList* list,unsigned token) noexcept {if(token)if(const auto f=costEnd.load(std::memory_order_relaxed))f(list,token);}
 using BeginTiming = unsigned (*)(ID3D12GraphicsCommandList4*,const D3D12_DISPATCH_RAYS_DESC*) noexcept;
 using EndTiming = void (*)(unsigned) noexcept;
 inline std::atomic<BeginTiming> beginTiming{nullptr};
@@ -139,9 +147,10 @@ inline void STDMETHODCALLTYPE DispatchHook(ID3D12GraphicsCommandList4* list,cons
     const auto replacement = replacementDispatch.load();
     const auto timer=beginTiming.load();
     const auto timing=timer?timer(list,desc):~0u;
-    const unsigned cost=::frame_cost::Begin(list,rt_spot_runtime_active_for_cost()?::frame_cost::SpotRays:::frame_cost::OtherRays);
+    const auto spot=spotActive.load(std::memory_order_relaxed);
+    const unsigned cost=CostStart(list,spot&&spot()?2u:3u); // 2 spot rays, 3 other rays
     if (!replacement || !replacement(list,desc)) hooks.dispatch(list,desc);
-    ::frame_cost::End(list,cost);
+    CostStop(list,cost);
     if(const auto end=endTiming.load())end(timing);
     if(control_diagnostics::Active() && desc && rayReports.fetch_add(1)<128)
         Trace("rt_dispatch list=%p extent=%ux%ux%u raygen=%llu hit_start=%llu hit_bytes=%llu hit_stride=%llu miss_start=%llu miss_bytes=%llu miss_stride=%llu gpu_confirmed=0",
@@ -151,9 +160,9 @@ inline void STDMETHODCALLTYPE DispatchHook(ID3D12GraphicsCommandList4* list,cons
 }
 inline void STDMETHODCALLTYPE BuildHook(ID3D12GraphicsCommandList4* list,const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC* desc,UINT count,const D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_DESC* post) {
     const auto hooks=Lookup(list);
-    const unsigned cost=::frame_cost::Begin(list,::frame_cost::BvhBuild);
+    const unsigned cost=CostStart(list,4u); // BVH build
     hooks.build(list,desc,count,post);
-    ::frame_cost::End(list,cost);
+    CostStop(list,cost);
 }
 inline void InstallList(ID3D12GraphicsCommandList* list) noexcept {
     ID3D12GraphicsCommandList4* rays=nullptr;

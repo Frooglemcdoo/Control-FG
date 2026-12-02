@@ -619,7 +619,6 @@ inline void After(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z) noexcept
 #include "rt_spot_capture_runtime.h"
 #include "rt_spot_culling_runtime.h"
 #include "rt_spot_runtime.h"
-inline bool rt_shadow_capture::rt_spot_runtime_active_for_cost() noexcept {return rt_spot_runtime::active!=nullptr;}
 #include "spec_retry_runtime.h"
 #ifdef CONTROL_GI_LONG_SEQUENCE
 #include "gi_sequence_runtime.h"

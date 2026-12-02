@@ -855,6 +855,9 @@ static bool PTReflectionInstallComputePsoHookOnDevice(ID3D12Device* device) noex
     native_lighting::rt_shadow_capture::onRootBytes=&texture_lod_bias::InspectRoot;
     texture_lod_bias::Install(device);
     frame_cost::Init(device);
+    native_lighting::rt_shadow_capture::spotActive=+[]() noexcept {return native_lighting::rt_spot_runtime::active!=nullptr;};
+    native_lighting::rt_shadow_capture::costBegin=+[](ID3D12GraphicsCommandList* list,unsigned stage) noexcept {return frame_cost::Begin(list,static_cast<frame_cost::Stage>(stage));};
+    native_lighting::rt_shadow_capture::costEnd=+[](ID3D12GraphicsCommandList* list,unsigned token) noexcept {frame_cost::End(list,token);};
 
     void** vtable=nullptr;
     __try {vtable=*reinterpret_cast<void***>(device);}
