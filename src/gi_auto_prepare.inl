@@ -39,7 +39,9 @@ inline void Observe(ID3D12Device* device,const D3D12_COMPUTE_PIPELINE_STATE_DESC
 #endif
    bundle->restirReady=SUCCEEDED(rh);
    const HRESULT dh=bundle->despeckle.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kDespeckle,sizeof(gi_auto_shader::kDespeckle)});
-   bundle->despeckleReady=SUCCEEDED(dh);Log("GI_DESPECKLE_R538 ready=%u hr=0x%08lX",unsigned(bundle->despeckleReady),static_cast<unsigned long>(dh));
+   bundle->despeckleReady=SUCCEEDED(dh);
+   const HRESULT th=bundle->history.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kHistory,sizeof(gi_auto_shader::kHistory)},false,true);
+   bundle->historyReady=SUCCEEDED(th);Log("GI_HISTORY_R540 ready=%u hr=0x%08lX",unsigned(bundle->historyReady),static_cast<unsigned long>(th));Log("GI_DESPECKLE_R538 ready=%u hr=0x%08lX",unsigned(bundle->despeckleReady),static_cast<unsigned long>(dh));
    Log("GI_RESTIR ready=%u hr=0x%08lX",unsigned(bundle->restirReady),static_cast<unsigned long>(rh));
   }
 #endif

@@ -105,8 +105,8 @@ public:
  }
  // R538: native-bindings-only pass (no target/training/control parameters),
  // dispatched with the native evaluator's group counts.
- bool RecordNative(ID3D12GraphicsCommandList4* list,const ComputeBindingSnapshot& bindings,UINT x,UINT y)const noexcept {
-  if(!list||!x||!y||!Accept(bindings))return false;
+ bool RecordNative(ID3D12GraphicsCommandList4* list,const ComputeBindingSnapshot& bindings,UINT x,UINT y,D3D12_GPU_VIRTUAL_ADDRESS uav=0)const noexcept {
+  if(!list||!x||!y||!Accept(bindings)||(reservoir_&&(!uav||uav%8)))return false;
   struct Replay {
    ID3D12GraphicsCommandList4* list;
    void Constants(unsigned index,unsigned offset,unsigned count,const std::uint32_t* values)noexcept{list->SetComputeRoot32BitConstants(index,count,values,offset);}
@@ -121,6 +121,7 @@ public:
    }
   } replay{list};
   list->SetComputeRootSignature(root_.Get());bindings.arguments.Replay(replay);list->SetPipelineState(pipeline_.Get());
+  if(reservoir_)list->SetComputeRootUnorderedAccessView(first_+4,uav);
   list->Dispatch(x,y,1);
   return bindings.Restore(list);
  }

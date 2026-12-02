@@ -195,6 +195,16 @@ public:
   }else
 #endif
   if(!pipelines->evaluator.Record(list,bindings,target,training.Get(),width,height,step,capacity,pixelBytes!=0,roiX,roiY,sceneAudit,textureMipOne_,false,motionBytes!=0))return false;
+  // R540 GI HISTORY: temporal accumulation of the final GI target.
+  if(gi_auto_capture::history.load(std::memory_order_relaxed)&&pipelines->historyReady&&!pixelBytes&&!sceneAudit){
+   bool created=false;const auto address=pipelines->History(ownerDevice.Get(),width,height,&created);
+   if(created)Log("GI_HISTORY_R540 buffer width=%u height=%u bytes=%llu",width,height,D3D12AutoPipelineBundle::HistoryBytes(width,height));
+   if(address){
+    D3D12_RESOURCE_BARRIER all{};all.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;all.UAV.pResource=nullptr;list->ResourceBarrier(1,&all);
+    const bool ok=pipelines->history.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,address);
+    const auto n=++gi_auto_capture::historyRecorded;if(n<=2||n%3600==0)Log("GI_HISTORY_R540 recorded=%u path=owned count=%llu",unsigned(ok),n);
+   }
+  }
   timing.Mark(list,3);
 #ifdef CONTROL_GI_REGIONAL
   if(pairBytes){

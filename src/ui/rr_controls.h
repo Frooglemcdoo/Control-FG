@@ -30,6 +30,7 @@ inline void Refresh(HWND panel) noexcept {
  SetWindowTextW(GetDlgItem(panel,9),gi_auto_capture::restirClamp.load()?L"GI CLAMP: ON":L"GI CLAMP: OFF");
  {static const wchar_t* const names[]={L"GI MODE: RESTIR",L"GI MODE: SPECKLE RESTIR",L"GI MODE: CLAMP ONLY",L"GI MODE: NATIVE+DESPECKLE",L"GI MODE: NATIVE"};
   SetWindowTextW(GetDlgItem(panel,11),names[gi_auto_capture::giMode.load()%gi_auto_capture::kGIModes]);}
+ SetWindowTextW(GetDlgItem(panel,12),gi_auto_capture::history.load()?L"GI HISTORY: ON":L"GI HISTORY: OFF");
  SetWindowTextW(GetDlgItem(panel,10),gi_auto_capture::halfRes.load()?L"GI RES: HALF (1/4 RAYS)":L"GI RES: FULL");
  SetWindowTextW(GetDlgItem(panel,5),control_rr_capture_ui::Busy()?L"CAPTURE: RECORDING":L"CAPTURE MOTION");
  SetWindowTextW(GetDlgItem(panel,6),L"PACKAGE CAPTURE");
@@ -69,7 +70,7 @@ inline void Capture(HWND panel) noexcept {
 inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp) noexcept {
  if(message==WM_CREATE){
   CreateWindowW(L"STATIC",L"CONTROLTOH R495 - CAPTURE FIX 1",WS_CHILD|WS_VISIBLE,12,10,396,22,window,nullptr,selfModule,nullptr);
-  for(int i=1;i<=11;++i){auto b=CreateWindowW(L"BUTTON",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,12+((i-1)%2)*200,40+((i-1)/2)*42,192,34,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(i)),selfModule,nullptr);SendMessageW(b,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);}
+  for(int i=1;i<=12;++i){auto b=CreateWindowW(L"BUTTON",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,12+((i-1)%2)*200,40+((i-1)/2)*42,192,34,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(i)),selfModule,nullptr);SendMessageW(b,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);}
   CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,298,396,24,window,reinterpret_cast<HMENU>(19),selfModule,nullptr);
   CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,326,396,36,window,reinterpret_cast<HMENU>(20),selfModule,nullptr);
   Refresh(window);return 0;
@@ -90,6 +91,7 @@ inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp)
    gi_auto_dispatch::autoRays.store(next==0u);
    gi_auto_dispatch::rayOverride.store(next,std::memory_order_relaxed);
    Log("GI_RAYS_PANEL_R532 mode=%s rays=%u",next?"fixed":"auto",gi_auto_dispatch::LaunchRays());}
+  else if(id==12){const bool next=!gi_auto_capture::history.load();gi_auto_capture::history.store(next);Log("GI_HISTORY_R540 enabled=%u",unsigned(next));}
   else if(id==11){const unsigned next=(gi_auto_capture::giMode.load()+1u)%gi_auto_capture::kGIModes;
    gi_auto_capture::giMode.store(next);gi_auto_capture::restir.store(next!=2u);
    Log("GI_MODE_R538 mode=%u restir=%u launch_rays=%u",next,unsigned(next!=2u),gi_auto_dispatch::LaunchRays());}

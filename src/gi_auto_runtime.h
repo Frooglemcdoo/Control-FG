@@ -324,17 +324,29 @@ inline bool Shade(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z)noexcept 
 }
 // R538 GI MODE 3: despeckle the game's own 1-ray GI right after its evaluator.
 inline bool NativePost(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z)noexcept {
- if(gi_auto_capture::giMode.load(std::memory_order_relaxed)!=3u||!list||z!=1||native_lighting::gi_compute_hooks::Muted())return false;
+ const unsigned giMode=gi_auto_capture::giMode.load(std::memory_order_relaxed);
+ const bool despeckle=giMode==3u,history=giMode>=3u&&gi_auto_capture::history.load(std::memory_order_relaxed);
+ if((!despeckle&&!history)||!list||z!=1||native_lighting::gi_compute_hooks::Muted())return false;
  UINT mode=0,modeBytes=sizeof(mode);
  if(FAILED(list->GetPrivateData(native_lighting::gi_evaluator::kMode,&modeBytes,&mode))||modeBytes!=sizeof(mode)||!mode)return false;
  gi_reuse::ComputeBindingSnapshot bindings;UINT64 ignored=0;
  if(!native_lighting::gi_compute_hooks::Capture(list,bindings,ignored))return false;
- auto bundle=native_lighting::gi_auto_prepare::ForPSO(bindings.pipeline.Get());if(!bundle||!bundle->despeckleReady)return false;
+ auto bundle=native_lighting::gi_auto_prepare::ForPSO(bindings.pipeline.Get());if(!bundle)return false;
  Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList4> cmd;if(FAILED(list->QueryInterface(IID_PPV_ARGS(&cmd))))return false;
  D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;b.UAV.pResource=nullptr;cmd->ResourceBarrier(1,&b);
- bool ok=false;{native_lighting::gi_compute_hooks::Mute mute;ok=bundle->despeckle.RecordNative(cmd.Get(),bindings,x,y);}
+ bool ok=false;
+ if(despeckle&&!history&&bundle->despeckleReady){ // history already caps speckles
+  {native_lighting::gi_compute_hooks::Mute mute;ok=bundle->despeckle.RecordNative(cmd.Get(),bindings,x,y);}
+  const auto n=++gi_auto_capture::despeckled;if(n<=4||n%1200==0)Log("GI_DESPECKLE_R538 recorded=%u count=%llu groups=%ux%u",unsigned(ok),n,x,y);
+ }
+ if(history&&bundle->historyReady){
+  Microsoft::WRL::ComPtr<ID3D12Device> device;cmd->GetDevice(IID_PPV_ARGS(&device));
+  bool created=false;const auto address=bundle->History(device.Get(),x*8u,y*16u,&created);
+  if(created)Log("GI_HISTORY_R540 buffer width=%u height=%u bytes=%llu",x*8u,y*16u,gi_reuse::D3D12AutoPipelineBundle::HistoryBytes(x*8u,y*16u));
+  if(address){native_lighting::gi_compute_hooks::Mute mute;ok=bundle->history.RecordNative(cmd.Get(),bindings,x,y,address);}
+  const auto n=++gi_auto_capture::historyRecorded;if(n<=2||n%3600==0)Log("GI_HISTORY_R540 recorded=%u path=native count=%llu",unsigned(ok),n);
+ }
  cmd->ResourceBarrier(1,&b);
- const auto n=++gi_auto_capture::despeckled;if(n<=4||n%1200==0)Log("GI_DESPECKLE_R538 recorded=%u count=%llu groups=%ux%u",unsigned(ok),n,x,y);
  return ok;
 }
 inline bool Install()noexcept {

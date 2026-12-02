@@ -26,6 +26,32 @@ public:
  D3D12AutoEvaluator restirLighting,temporal,spatial;
  D3D12AutoEvaluator despeckle; // R538 native GI despeckle
  bool despeckleReady=false;
+ // R540 GI history: pipeline and its buffer (2 colour+depth slots, 8 B/px, plus
+ // two matrix records). Grid dims are rounded up to whole 8x16 groups.
+ D3D12AutoEvaluator history;
+ bool historyReady=false;
+ std::mutex historyMutex;
+ Microsoft::WRL::ComPtr<ID3D12Resource> historyBuffer;
+ struct RetiredHistory {Microsoft::WRL::ComPtr<ID3D12Resource> buffer;UINT64 call=0;};
+ std::vector<RetiredHistory> retiredHistory;
+ UINT64 historyCalls=0,historyBytes=0;
+ static UINT64 HistoryBytes(UINT width,UINT height)noexcept{const UINT64 w=(UINT64(width)+7)/8*8,h=(UINT64(height)+15)/16*16;return w*h*16ull+256ull;}
+ D3D12_GPU_VIRTUAL_ADDRESS History(ID3D12Device* device,UINT width,UINT height,bool* created=nullptr)noexcept {
+  std::lock_guard<std::mutex> lock(historyMutex);
+  ++historyCalls;
+  for(size_t i=0;i<retiredHistory.size();)if(historyCalls-retiredHistory[i].call>32){retiredHistory.erase(retiredHistory.begin()+i);}else ++i;
+  const UINT64 bytes=HistoryBytes(width,height);
+  if(historyBuffer&&historyBytes>=bytes&&historyBytes<=bytes*2)return historyBuffer->GetGPUVirtualAddress();
+  if(!device||!width||!height)return 0;
+  D3D12_HEAP_PROPERTIES hp{};hp.Type=D3D12_HEAP_TYPE_DEFAULT;hp.CreationNodeMask=hp.VisibleNodeMask=1;
+  D3D12_RESOURCE_DESC rd{};rd.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;rd.Width=bytes;rd.Height=1;
+  rd.DepthOrArraySize=rd.MipLevels=1;rd.SampleDesc.Count=1;rd.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;rd.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+  Microsoft::WRL::ComPtr<ID3D12Resource> fresh;
+  if(FAILED(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&rd,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,nullptr,IID_PPV_ARGS(&fresh)))||!fresh)return 0;
+  if(historyBuffer)retiredHistory.push_back({std::move(historyBuffer),historyCalls});
+  historyBuffer=std::move(fresh);historyBytes=bytes;if(created)*created=true;
+  return historyBuffer->GetGPUVirtualAddress();
+ }
  bool restirReady=false;
  std::mutex reservoirMutex;
  Microsoft::WRL::ComPtr<ID3D12Resource> reservoirs;

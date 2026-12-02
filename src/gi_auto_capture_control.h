@@ -16,6 +16,9 @@ inline std::atomic<bool> halfRes{false};
 inline std::atomic<unsigned> giMode{0};
 inline constexpr unsigned kGIModes=5;
 inline std::atomic<unsigned long long> despeckled{0};
+// R540 F10 GI HISTORY (default on): temporal accumulation before the denoiser.
+inline std::atomic<bool> history{true};
+inline std::atomic<unsigned long long> historyRecorded{0};
 inline std::atomic<unsigned long long> halfFrames{0},fullFrames{0};
 // R505: ReSTIR is spatial only (no temporal history). Variant for the A/B:
 // 0 = 5 taps / 24 px, 1 = 10 taps / 32 px, 2 = 10 taps / 32 px + stricter bright-sample filter.
