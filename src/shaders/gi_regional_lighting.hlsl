@@ -16,6 +16,8 @@ cbuffer Selection : register(b0,space19) {GIAutoSelection selection;}
 float GIMaterialTextureLod(){return (trainingStepPacked&16777216u)?1.0f:0.0f;}
 #include "gi_weight_read.hlsl"
 #include "gi_motion_evaluator.hlsl"
+// R535: where this receiver's ray results were stored (compact launch index in HALF mode).
+static uint2 gHitPixel=0;
 #ifdef GI_RAY_CLAMP
 // R495 ray clamp: current-frame, per-ray impulse limit. A rare ray that lands
 // on a small, brightly lit secondary patch can carry ~99% of a receiver's GI
@@ -86,7 +88,7 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
  float3 rawSum=0,peakPosition=0;float rawPeak=0,weightedPeak=0,peakWeight=0;
  uint peakMaterial=65534,peakRay=0,covered=0,peakFlags=0;
  [loop]for(uint slice=0;slice<selection.rayCount;++slice) {
-  int4 address=int4(id.xy,slice,0);GISecondaryInput hit;
+  int4 address=int4(gHitPixel,slice,0);GISecondaryInput hit;
   hit.material=g_tMaterialId.Load(address).x;
   hit.positionUV=asuint(g_tPosition_TexcoordY.Load(address));hit.normalUV=asuint(g_tNormal_TexcoordX.Load(address));
   receiver.traceEnabled=motion||auditIndex!=0xffffffff;
@@ -223,7 +225,7 @@ void GIRestirClearStats(uint3 id){
 #endif
 [numthreads(8,16,1)]
 void main(uint3 dispatchId:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
- uint3 id=dispatchId;
+ uint3 id=dispatchId;gHitPixel=dispatchId.xy;
 #ifdef GI_RESTIR_LEAN
  // R534 GI RES HALF (control bit 21): quarter-size dispatch, one receiver per
  // 2x2 quad (same rotating phase as the raygen). Spatial fills the other three.

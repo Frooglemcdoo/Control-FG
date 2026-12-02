@@ -18,6 +18,9 @@ struct Payload {uint slice;};
 [shader("raygeneration")]
 void giAutoRaygen() {
  uint2 pixel=DispatchRaysIndex().xy;
+ // R535: the game's hit/miss shaders store ray results at DispatchRaysIndex,
+ // so in HALF mode they land at the compact launch index; Lighting reads them there.
+ const uint2 launch=DispatchRaysIndex().xy;
  // R534 GI RES HALF: the host dispatches ceil(W/2) x ceil(H/2) rays-launches and
  // each one traces the receiver of one pixel per 2x2 quad (phase rotates with
  // the sample frame; must match the ReSTIR Lighting/Spatial passes).
@@ -33,7 +36,7 @@ void giAutoRaygen() {
  GIMotionProducerBegin(pixel,receiver.origin,receiver.valid,system);
  uint packet=GIPacketAddress(pixel);
  if(packet!=0xffffffff)producerPackets.Store4(packet,uint4(asuint(receiver.origin),receiver.valid?selection.sampleFrame:0));
- if(!receiver.valid){[loop]for(uint i=0;i<selection.rayCount;++i){materials[uint3(pixel,i)]=65534;GIStoreWeight(pixel,i,0);}return;}
+ if(!receiver.valid){[loop]for(uint i=0;i<selection.rayCount;++i){materials[uint3(launch,i)]=65534;GIStoreWeight(pixel,i,0);}return;}
 #ifdef GI_HALF_RES
  // Half-resolution GI: one receiver per 2x2 quad traces, rotating each frame.
  // The Lighting kernel reconstructs the other three from depth/normal-matched
