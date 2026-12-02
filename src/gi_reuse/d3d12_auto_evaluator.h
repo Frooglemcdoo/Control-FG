@@ -103,6 +103,27 @@ public:
   for(UINT i=0;i<first_;++i)if(constants_[i]&&verify.masks[i]!=(constants_[i]==64?~UINT64(0):(UINT64(1)<<constants_[i])-1))return false;
   return true;
  }
+ // R538: native-bindings-only pass (no target/training/control parameters),
+ // dispatched with the native evaluator's group counts.
+ bool RecordNative(ID3D12GraphicsCommandList4* list,const ComputeBindingSnapshot& bindings,UINT x,UINT y)const noexcept {
+  if(!list||!x||!y||!Accept(bindings))return false;
+  struct Replay {
+   ID3D12GraphicsCommandList4* list;
+   void Constants(unsigned index,unsigned offset,unsigned count,const std::uint32_t* values)noexcept{list->SetComputeRoot32BitConstants(index,count,values,offset);}
+   void Descriptor(unsigned index,RootArgumentKind kind,std::uint64_t address)noexcept{
+    switch(kind){
+     case RootArgumentKind::Table:list->SetComputeRootDescriptorTable(index,{address});break;
+     case RootArgumentKind::CBV:list->SetComputeRootConstantBufferView(index,address);break;
+     case RootArgumentKind::SRV:list->SetComputeRootShaderResourceView(index,address);break;
+     case RootArgumentKind::UAV:list->SetComputeRootUnorderedAccessView(index,address);break;
+     default:break;
+    }
+   }
+  } replay{list};
+  list->SetComputeRootSignature(root_.Get());bindings.arguments.Replay(replay);list->SetPipelineState(pipeline_.Get());
+  list->Dispatch(x,y,1);
+  return bindings.Restore(list);
+ }
  // Caller holds native heap/resource leases, sets their correct states, and
  // mutes hook observers. No allocations, heap switch, readback or wait here.
  bool Record(ID3D12GraphicsCommandList4* list,const ComputeBindingSnapshot& bindings,

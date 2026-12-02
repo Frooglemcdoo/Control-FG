@@ -11,6 +11,11 @@ inline std::atomic<bool> restir{true};
 // R534 F10 GI RES: HALF traces one pixel per 2x2 quad (rotating each frame) and
 // the ReSTIR spatial pass fills the other three from traced neighbours.
 inline std::atomic<bool> halfRes{false};
+// R538 F10 GI MODE: 0 ReSTIR (spatial), 1 ReSTIR on speckles only, 2 clamp only
+// (Trim3, no ReSTIR), 3 native 1-ray + despeckle, 4 native 1-ray.
+inline std::atomic<unsigned> giMode{0};
+inline constexpr unsigned kGIModes=5;
+inline std::atomic<unsigned long long> despeckled{0};
 inline std::atomic<unsigned long long> halfFrames{0},fullFrames{0};
 // R505: ReSTIR is spatial only (no temporal history). Variant for the A/B:
 // 0 = 5 taps / 24 px, 1 = 10 taps / 32 px, 2 = 10 taps / 32 px + stricter bright-sample filter.

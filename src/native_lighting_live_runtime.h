@@ -537,7 +537,7 @@ inline void STDMETHODCALLTYPE ComputeDispatchHook(ID3D12GraphicsCommandList* lis
     const auto frozen=gi_frozen_dispatch::shade.load();
     const bool autoReplaced=automatic&&automatic(list,x,y,z);
     const bool replaced=autoReplaced||(frozen&&frozen(list,x,y,z))||gi_spot_trace::Dispatch(list,x,y,z);
-    if(!replaced)original(list,x,y,z);
+    if(!replaced){original(list,x,y,z);if(const auto post=gi_auto_dispatch::nativePost.load(std::memory_order_relaxed))post(list,x,y,z);}
     if(autoReplaced)gi_auto_dispatch::Bypassed(true);
     performance::End(timing);
     rt_spot_capture_runtime::AfterCompute(list,x,y,z);

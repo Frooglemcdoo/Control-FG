@@ -322,6 +322,21 @@ inline bool Shade(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z)noexcept 
  else {const auto n=++shaded;if(n<=32||n%600==0)Log("GI_AUTO_R484 evaluator=%llu frame=%llu training_recorded=1",n,pending.frame);}
  return true;
 }
+// R538 GI MODE 3: despeckle the game's own 1-ray GI right after its evaluator.
+inline bool NativePost(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z)noexcept {
+ if(gi_auto_capture::giMode.load(std::memory_order_relaxed)!=3u||!list||z!=1||native_lighting::gi_compute_hooks::Muted())return false;
+ UINT mode=0,modeBytes=sizeof(mode);
+ if(FAILED(list->GetPrivateData(native_lighting::gi_evaluator::kMode,&modeBytes,&mode))||modeBytes!=sizeof(mode)||!mode)return false;
+ gi_reuse::ComputeBindingSnapshot bindings;UINT64 ignored=0;
+ if(!native_lighting::gi_compute_hooks::Capture(list,bindings,ignored))return false;
+ auto bundle=native_lighting::gi_auto_prepare::ForPSO(bindings.pipeline.Get());if(!bundle||!bundle->despeckleReady)return false;
+ Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList4> cmd;if(FAILED(list->QueryInterface(IID_PPV_ARGS(&cmd))))return false;
+ D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;b.UAV.pResource=nullptr;cmd->ResourceBarrier(1,&b);
+ bool ok=false;{native_lighting::gi_compute_hooks::Mute mute;ok=bundle->despeckle.RecordNative(cmd.Get(),bindings,x,y);}
+ cmd->ResourceBarrier(1,&b);
+ const auto n=++gi_auto_capture::despeckled;if(n<=4||n%1200==0)Log("GI_DESPECKLE_R538 recorded=%u count=%llu groups=%ux%u",unsigned(ok),n,x,y);
+ return ok;
+}
 inline bool Install()noexcept {
  if(!gi_auto_dispatch::Enabled()||!router||!gi_reuse::guidedScopeReady.load()||gi_native_render_scope::leaving.load()||
     gi_frozen_submission::callbacks.load()||native_lighting::gi_compute_hooks::onFrozenRecordingReset.load()||
@@ -331,7 +346,7 @@ inline bool Install()noexcept {
  native_lighting::gi_compute_hooks::onFrozenRecordingReset=&Seal;
  native_lighting::gi_compute_hooks::onFrozenRecordingDestroyed=&Seal;
  gi_frozen_submission::callbacks=&callbacks;gi_native_render_scope::leaving=&Leave;
- gi_auto_dispatch::bypassed=&Bypassed;gi_auto_dispatch::ray=&Ray;gi_auto_dispatch::shade=&Shade;return true;
+ gi_auto_dispatch::bypassed=&Bypassed;gi_auto_dispatch::ray=&Ray;gi_auto_dispatch::shade=&Shade;gi_auto_dispatch::nativePost=&NativePost;return true;
 }
 }
 #endif

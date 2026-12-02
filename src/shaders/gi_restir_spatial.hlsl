@@ -127,6 +127,7 @@ void main(uint3 id:SV_DispatchThreadID) {
  uint rng=GIRestirHash(id.x*73856093u^id.y*19349663u^frame*83492791u^0x2c1b3c6du);
  GIRestirSample pick=cur;
  float pickTarget=cur.W>0&&cur.material<65534u?GIRestirTargetAt(cur.Lo,cur.position,o,n):0;
+ const float ownTarget=pickTarget; // R538
  float wSum=pickTarget>0?pickTarget*cur.W*float(cur.M):0;
  // R500: shade with every candidate, not just the randomly picked one.
  // E[f(y)W] = sum_i w_i f(y_i)/(M p(y_i)) and f/p = Lo/lum(Lo) (cos cancels),
@@ -233,6 +234,15 @@ void main(uint3 id:SV_DispatchThreadID) {
  const float width=(fade.y+fade.x)-nearEdge;const float tt=saturate((depth-nearEdge)*rcp(width));
  const float scale=mad(tt*tt*(3-2*tt),fade.w-fade.z,fade.z);
 #endif
+ // R538 GI MODE "SPECKLE ReSTIR" (bit 20): a traced pixel keeps its own
+ // 4-ray Lighting result (independent per-pixel noise, what RR handles well)
+ // unless its own estimate is a clear outlier against depth-matched
+ // neighbours; only those speckles take the neighbour-shared result.
+ if((trainingStepPacked&1048576u)&&!inactive){
+  const float own=ownTarget*cur.W;
+  const float mean=neighbourCount?neighbourEst/float(neighbourCount):0.0f;
+  if(!(neighbourCount>=2u&&isfinite(own)&&own>3.0f*mean+1e-4f))return;
+ }
  const float3 result=throughput*scale*(hitPart+cur.miss);
  if(all(isfinite(result))&&all(result>=0))g_rwtDiffuseGIColorTarget[id.xy]=float4(result,1);
 #ifdef GI_RESTIR_LEAN
