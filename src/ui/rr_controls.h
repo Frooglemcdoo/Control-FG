@@ -22,7 +22,8 @@ inline void Refresh(HWND panel) noexcept {
  SetWindowTextW(GetDlgItem(panel,3),clamp==control_rr_clamp::Mode::Native?L"REF CLAMP: NATIVE":clamp==control_rr_clamp::Mode::Bypass?L"REF CLAMP: BYPASS":L"REF CLAMP: 60%");
  wchar_t text[64]{};const unsigned fixedRays=gi_auto_dispatch::LaunchRays();
  const unsigned rays=fixedRays?fixedRays:control_rr::GISampleRequested();
- if(fixedRays==1u)wcscpy_s(text,L"GI RAYS: 1 (NO RESTIR)");
+ if(fixedRays&&!gi_auto_dispatch::rayOverride.load()&&gi_auto_dispatch::autoRays.load())swprintf_s(text,L"GI RAYS: AUTO (%u)",rays);
+ else if(fixedRays==1u)wcscpy_s(text,L"GI RAYS: 1 (NO RESTIR)");
  else if(fixedRays)swprintf_s(text,L"GI RAYS: %u",rays);
  else if(rays)swprintf_s(text,L"GI RAYS: %u",rays);else wcscpy_s(text,L"GI RAYS: NATIVE");SetWindowTextW(GetDlgItem(panel,4),text);
  SetWindowTextW(GetDlgItem(panel,8),texture_lod_bias::Label());
@@ -78,10 +79,14 @@ inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp)
   if(id==1){std::lock_guard<std::recursive_mutex> lock(fgSettingsMutex);if(control_settings::Write(control_settings::Definition(control_settings::Key::RayReconstruction),!control_rr::RRUserRequested()))FGSettingsMarkSettingsDirty();}
   else if(id==2){if(gi_evaluator::Enabled())gi_evaluator::Toggle();else if(gi_live_toggle::ready.load())gi_live_toggle::Toggle();}
   else if(id==3)control_rr_clamp::requestedMode.store(control_rr_clamp::Next(control_rr_clamp::requestedMode.load()));
-  else if(id==4&&gi_auto_dispatch::LaunchRays()){ // R529: 4 -> 2 -> 1 -> 4
-   const UINT now=gi_auto_dispatch::LaunchRays();const UINT next=now>=4u?2u:now==2u?1u:4u;
+  else if(id==4&&gi_auto_dispatch::LaunchRays()){ // R532: AUTO -> 4 -> 2 -> 1 -> AUTO
+   const bool isAuto=!gi_auto_dispatch::rayOverride.load()&&gi_auto_dispatch::autoRays.load();
+   const UINT now=gi_auto_dispatch::rayOverride.load();
+   UINT next=0;
+   if(isAuto){next=4u;}else if(now==4u||now==0u){next=2u;}else if(now==2u){next=1u;}else{next=0u;}
+   gi_auto_dispatch::autoRays.store(next==0u);
    gi_auto_dispatch::rayOverride.store(next,std::memory_order_relaxed);
-   Log("GI_RAYS_PANEL_R529 rays=%u owned_restir=%u",next,unsigned(next!=1u));}
+   Log("GI_RAYS_PANEL_R532 mode=%s rays=%u",next?"fixed":"auto",gi_auto_dispatch::LaunchRays());}
   else if(id==9){const bool next=!gi_auto_capture::restirClamp.load();gi_auto_capture::restirClamp.store(next);Log("GI_CLAMP_R531 enabled=%u",unsigned(next));}
   else if(id==8){const unsigned next=(texture_lod_bias::mode.load()+1)%texture_lod_bias::kModes;texture_lod_bias::mode.store(next);
    Log("TEX_BIAS_R529 selected=%u floor=%.2f",next,double(texture_lod_bias::kFloors[next]));texture_lod_bias::ApplyLive();texture_lod_bias::Report();}
