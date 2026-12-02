@@ -28,6 +28,7 @@ inline void Refresh(HWND panel) noexcept {
  else if(rays)swprintf_s(text,L"GI RAYS: %u",rays);else wcscpy_s(text,L"GI RAYS: NATIVE");SetWindowTextW(GetDlgItem(panel,4),text);
  SetWindowTextW(GetDlgItem(panel,8),texture_lod_bias::Label());
  SetWindowTextW(GetDlgItem(panel,9),gi_auto_capture::restirClamp.load()?L"GI CLAMP: ON":L"GI CLAMP: OFF");
+ SetWindowTextW(GetDlgItem(panel,10),gi_auto_capture::halfRes.load()?L"GI RES: HALF (1/4 RAYS)":L"GI RES: FULL");
  SetWindowTextW(GetDlgItem(panel,5),control_rr_capture_ui::Busy()?L"CAPTURE: RECORDING":L"CAPTURE MOTION");
  SetWindowTextW(GetDlgItem(panel,6),L"PACKAGE CAPTURE");
  { // R524: spotlight shadow ray aim (projection cone apex vs light emitter)
@@ -66,7 +67,7 @@ inline void Capture(HWND panel) noexcept {
 inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp) noexcept {
  if(message==WM_CREATE){
   CreateWindowW(L"STATIC",L"CONTROLTOH R495 - CAPTURE FIX 1",WS_CHILD|WS_VISIBLE,12,10,396,22,window,nullptr,selfModule,nullptr);
-  for(int i=1;i<=9;++i){auto b=CreateWindowW(L"BUTTON",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,12+((i-1)%2)*200,40+((i-1)/2)*42,192,34,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(i)),selfModule,nullptr);SendMessageW(b,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);}
+  for(int i=1;i<=10;++i){auto b=CreateWindowW(L"BUTTON",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,12+((i-1)%2)*200,40+((i-1)/2)*42,192,34,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(i)),selfModule,nullptr);SendMessageW(b,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);}
   CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,256,396,24,window,reinterpret_cast<HMENU>(19),selfModule,nullptr);
   CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,284,396,36,window,reinterpret_cast<HMENU>(20),selfModule,nullptr);
   Refresh(window);return 0;
@@ -87,6 +88,8 @@ inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp)
    gi_auto_dispatch::autoRays.store(next==0u);
    gi_auto_dispatch::rayOverride.store(next,std::memory_order_relaxed);
    Log("GI_RAYS_PANEL_R532 mode=%s rays=%u",next?"fixed":"auto",gi_auto_dispatch::LaunchRays());}
+  else if(id==10){const bool next=!gi_auto_capture::halfRes.load();gi_auto_capture::halfRes.store(next);
+   Log("GI_RES_R534 half=%u rays=%u",unsigned(next),gi_auto_dispatch::LaunchRays());}
   else if(id==9){const bool next=!gi_auto_capture::restirClamp.load();gi_auto_capture::restirClamp.store(next);Log("GI_CLAMP_R531 enabled=%u",unsigned(next));}
   else if(id==8){const unsigned next=(texture_lod_bias::mode.load()+1)%texture_lod_bias::kModes;texture_lod_bias::mode.store(next);
    Log("TEX_BIAS_R529 selected=%u floor=%.2f",next,double(texture_lod_bias::kFloors[next]));texture_lod_bias::ApplyLive();texture_lod_bias::Report();}

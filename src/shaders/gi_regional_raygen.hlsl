@@ -18,6 +18,14 @@ struct Payload {uint slice;};
 [shader("raygeneration")]
 void giAutoRaygen() {
  uint2 pixel=DispatchRaysIndex().xy;
+ // R534 GI RES HALF: the host dispatches ceil(W/2) x ceil(H/2) rays-launches and
+ // each one traces the receiver of one pixel per 2x2 quad (phase rotates with
+ // the sample frame; must match the ReSTIR Lighting/Spatial passes).
+ {uint gw,gh;gbuffer.GetDimensions(gw,gh);const uint2 dim=DispatchRaysDimensions().xy;
+  if(dim.x<gw&&dim.x==(gw+1u)/2u&&dim.y==(gh+1u)/2u){
+   const uint phase=selection.sampleFrame&3u;pixel=pixel*2u+uint2(phase&1u,phase>>1u);
+   if(pixel.x>=gw||pixel.y>=gh)return;
+  }}
  // These are admission requirements, not a safe post-dispatch recovery path.
  if((selection.rayCount!=10&&selection.rayCount!=4&&selection.rayCount!=2)||controls.z!=selection.rayCount||controls.w!=0||passCount!=1)return;
  GIFrozenReceiver receiver=GIFrozenDecodeReceiver(pixel,gbuffer.Load(int3(pixel,0)),

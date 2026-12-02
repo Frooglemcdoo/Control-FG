@@ -222,7 +222,13 @@ void GIRestirClearStats(uint3 id){
 }
 #endif
 [numthreads(8,16,1)]
-void main(uint3 id:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
+void main(uint3 dispatchId:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
+ uint3 id=dispatchId;
+#ifdef GI_RESTIR_LEAN
+ // R534 GI RES HALF (control bit 21): quarter-size dispatch, one receiver per
+ // 2x2 quad (same rotating phase as the raygen). Spatial fills the other three.
+ if(trainingStepPacked&2097152u){const uint phase=selection.sampleFrame&3u;id.xy=dispatchId.xy*2u+uint2(phase&1u,phase>>1u);}
+#endif
 #if defined(GI_RESTIR)&&!defined(GI_RESTIR_LEAN)
  GIRestirClearStats(id);
 #endif

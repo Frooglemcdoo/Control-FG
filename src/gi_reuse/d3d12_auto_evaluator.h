@@ -107,7 +107,7 @@ public:
  // mutes hook observers. No allocations, heap switch, readback or wait here.
  bool Record(ID3D12GraphicsCommandList4* list,const ComputeBindingSnapshot& bindings,
              const D3D12AutoTargetBinding& target,ID3D12Resource* training,
-             UINT width,UINT height,UINT step,UINT capacity,bool pixels=false,UINT roiX=0,UINT roiY=0,bool fullScreenAudit=false,bool textureMipOne=false,bool paired=false,bool motion=false,D3D12_GPU_VIRTUAL_ADDRESS reservoirs=0)const noexcept {
+             UINT width,UINT height,UINT step,UINT capacity,bool pixels=false,UINT roiX=0,UINT roiY=0,bool fullScreenAudit=false,bool textureMipOne=false,bool paired=false,bool motion=false,D3D12_GPU_VIRTUAL_ADDRESS reservoirs=0,bool half=false)const noexcept {
   if(reservoir_&&(!reservoirs||reservoirs%8))return false;
   if((paired&&(!pixels||!fullScreenAudit))||(pixels&&(roiX>width-GIAuditWidth(width)||roiY>height-GIAuditHeight(height)))||!list||!Accept(bindings)||!target.Resource()||!training||!width||!height||
      width>16384||height>16384||step<8||step>256||!capacity||capacity>65535||
@@ -142,10 +142,11 @@ public:
   list->SetComputeRootSignature(root_.Get());bindings.arguments.Replay(replay);list->SetPipelineState(pipeline_.Get());
   target.BindEvaluator(list,first_,first_+1);
   list->SetComputeRootUnorderedAccessView(first_+2,training->GetGPUVirtualAddress());
-  const UINT control[]={width,height,(GIAuditStepControl(step,roiX)|(fullScreenAudit?8388608u:0u)|(textureMipOne?16777216u:0u)|(motion?33554432u:0u)),GIAuditCapacityControl(capacity,roiY,pixels)};
+  const UINT control[]={width,height,(GIAuditStepControl(step,roiX)|(fullScreenAudit?8388608u:0u)|(textureMipOne?16777216u:0u)|(motion?33554432u:0u)|(half?2097152u:0u)),GIAuditCapacityControl(capacity,roiY,pixels)};
   list->SetComputeRoot32BitConstants(first_+3,4,control,0);
   if(reservoir_)list->SetComputeRootUnorderedAccessView(first_+4,reservoirs);
-  list->Dispatch((width+7)/8,(height+15)/16,1);
+  // R534 GI RES HALF: quarter-size dispatch (one receiver per 2x2 quad).
+  if(half)list->Dispatch(((width+1)/2+7)/8,((height+1)/2+15)/16,1);else list->Dispatch((width+7)/8,(height+15)/16,1);
   return bindings.Restore(list);
  }
 };

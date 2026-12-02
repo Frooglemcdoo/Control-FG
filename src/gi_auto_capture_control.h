@@ -8,6 +8,10 @@ inline std::atomic<std::uint64_t> dimensions{0},request{0},recorded{0};
 inline std::atomic<unsigned> completed{0};
 // R497 ReSTIR GI live switch (Alt+PageUp). Off = plain Trim3 Lighting.
 inline std::atomic<bool> restir{true};
+// R534 F10 GI RES: HALF traces one pixel per 2x2 quad (rotating each frame) and
+// the ReSTIR spatial pass fills the other three from traced neighbours.
+inline std::atomic<bool> halfRes{false};
+inline std::atomic<unsigned long long> halfFrames{0},fullFrames{0};
 // R505: ReSTIR is spatial only (no temporal history). Variant for the A/B:
 // 0 = 5 taps / 24 px, 1 = 10 taps / 32 px, 2 = 10 taps / 32 px + stricter bright-sample filter.
 inline std::atomic<bool> restirPickOnly{true};

@@ -33,6 +33,7 @@ private:
  }
 public:
  bool sceneAudit=false,textureMipOne_=false;
+ bool halfRes=false; // R534: producer traced one pixel per 2x2 quad this frame
  Ptr<D3D12AutoPipelineBundle> pipelines;
  D3D12AutoTargetBinding target;
  D3D12AutoRaygenRecord record;
@@ -167,14 +168,14 @@ public:
   }
   if(restir&&reservoirs){
    D3D12_RESOURCE_BARRIER history{};history.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;history.UAV.pResource=pipelines->reservoirs.Get();list->ResourceBarrier(1,&history);
-   if(!pipelines->restirLighting.Record(list,bindings,target,training.Get(),width,height,step,capacity,pixelBytes!=0,roiX,roiY,sceneAudit,textureMipOne_,false,motionBytes!=0,reservoirs))return false;
+   if(!pipelines->restirLighting.Record(list,bindings,target,training.Get(),width,height,step,capacity,pixelBytes!=0,roiX,roiY,sceneAudit,textureMipOne_,false,motionBytes!=0,reservoirs,halfRes))return false;
    // Lighting wrote the GI target and the initial reservoirs: make both visible.
    D3D12_RESOURCE_BARRIER all{};all.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;all.UAV.pResource=nullptr;list->ResourceBarrier(1,&all);
 #ifdef CONTROL_GI_RESTIR_LEAN
    // R506 lean: spatial only straight after Lighting (no temporal pass, no stats).
    timing.Mark(list,6);restirTimed=true;
    // R531: roiX=8192 sets control bit 22 (GI CLAMP); unused for audits here (pixels=false).
-   if(!pipelines->spatial.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,gi_auto_capture::restirClamp.load(std::memory_order_relaxed)?8192u:0u,0,false,textureMipOne_,false,false,reservoirs)){
+   if(!pipelines->spatial.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,(gi_auto_capture::restirClamp.load(std::memory_order_relaxed)?8192u:0u)|(halfRes?4096u:0u),0,false,textureMipOne_,false,false,reservoirs)){
     static std::atomic<bool> told{false};if(!told.exchange(true))Log("GI_RESTIR spatial_record_failed=1");
    }
 #else

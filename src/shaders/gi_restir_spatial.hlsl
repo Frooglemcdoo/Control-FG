@@ -81,16 +81,40 @@ void main(uint3 id:SV_DispatchThreadID) {
  if(rays!=2u&&rays!=4u)return;
  const uint frame=selection.sampleFrame;
  const uint slot=frame&1u;
- const GIRestirSample cur=GIRestirUnpack(giRestir[GIRestirIndex(id.xy,slot,trainingWidth,trainingHeight)]);
+ GIRestirSample cur=GIRestirUnpack(giRestir[GIRestirIndex(id.xy,slot,trainingWidth,trainingHeight)]);
+ // R534 GI RES HALF (control bit 21): only one pixel per 2x2 quad traced this
+ // frame. The other three decode their own receiver and shade purely from
+ // traced neighbours (taps snapped to the traced lattice). Always written, so
+ // no stale GI is left in untraced pixels.
+ const bool half=(trainingStepPacked&2097152u)!=0u;
+ const uint2 ph=uint2(frame&1u,(frame>>1u)&1u);
+ const bool inactive=half&&any((id.xy&1u)!=ph);
+#ifdef GI_RESTIR_LEAN
+ float3 o,n,throughput;float depth;
+ if(inactive){
+  GIShadingRegisters receiver;
+  if(giCB4[0].z!=rays||!GIInitializeReceiver(id.xy,receiver)){g_rwtDiffuseGIColorTarget[id.xy]=0;g_rwtHitInfo[id.xy]=65504;return;}
+  const GIFrozenReceiver source=GIFrozenDecodeReceiver(id.xy,g_tGBuffer1.Load(int3(id.xy,0)),
+   g_tLinearDepth.Load(int3(id.xy,0)).x,g_tClipDepth.Load(int3(id.xy,0)).x,giCB0);
+  if(!source.valid){g_rwtDiffuseGIColorTarget[id.xy]=0;g_rwtHitInfo[id.xy]=65504;return;}
+  o=source.origin;n=normalize(source.normal);depth=asfloat(receiver.r1.w);
+  const float4 fade=asfloat(giCB1[17]);const float nearEdge=fade.x-fade.y;
+  const float fw=(fade.y+fade.x)-nearEdge;const float ft=saturate((depth-nearEdge)*rcp(fw));
+  throughput=asfloat(receiver.r3.xyz)*mad(ft*ft*(3-2*ft),fade.w-fade.z,fade.z);
+  if(!all(isfinite(throughput)))throughput=0;
+  cur=(GIRestirSample)0;cur.material=65535u;cur.normal=float3(0,0,1);
+ }else{
+  // Temporal did not produce this pixel's reservoir: keep the Lighting output.
+  if(cur.stamp!=GIRestirStamp(frame))return;
+  // R509: receiver data comes from the reservoir Lighting wrote this frame.
+  if(giCB4[0].z!=rays)return;
+  o=cur.receiver;n=cur.receiverNormal;depth=cur.depth;
+  throughput=cur.scale; // throughput x distance fade
+ }
+ float3 missSum=0;uint missCount=0u;
+#else
  // Temporal did not produce this pixel's reservoir: keep the Lighting output.
  if(cur.stamp!=GIRestirStamp(frame))return;
-#ifdef GI_RESTIR_LEAN
- // R509: receiver data comes from the reservoir Lighting wrote this frame
- // (no G-buffer decode or receiver re-initialisation, here or per tap).
- if(giCB4[0].z!=rays)return;
- const float3 o=cur.receiver,n=cur.receiverNormal;const float depth=cur.depth;
- const float3 throughput=cur.scale; // throughput x distance fade
-#else
  GIShadingRegisters receiver;
  if(giCB4[0].z!=rays||!GIInitializeReceiver(id.xy,receiver))return;
  const GIFrozenReceiver source=GIFrozenDecodeReceiver(id.xy,g_tGBuffer1.Load(int3(id.xy,0)),
@@ -123,7 +147,8 @@ void main(uint3 id:SV_DispatchThreadID) {
   // Golden-angle spiral with a per-pixel, per-frame rotation and radius jitter.
   const float a=angle0+float(k)*2.3999632f;
   const float r=radius*sqrt((float(k)+GIRestirRandom(rng))/float(taps));
-  const int2 q=int2(id.xy)+int2(round(float2(cos(a),sin(a))*max(r,1.5f)));
+  int2 q=int2(id.xy)+int2(round(float2(cos(a),sin(a))*max(r,1.5f)));
+  if(half)q=(q&~1)+int2(ph); // R534: only traced pixels hold this frame's reservoirs
   if(any(q<0)||q.x>=int(trainingWidth)||q.y>=int(trainingHeight)||all(q==int2(id.xy)))continue;
   const GIRestirSample c=GIRestirUnpack(giRestir[GIRestirIndex(uint2(q),slot,trainingWidth,trainingHeight)]);
   if(c.stamp!=GIRestirStamp(frame)||!(c.W>0)||c.M==0u||c.material>=65534u)continue;
@@ -133,6 +158,7 @@ void main(uint3 id:SV_DispatchThreadID) {
    if(d0>1e-12f){const float e=GIRestirLum(c.Lo)*max(dot(c.receiverNormal,v0*rsqrt(d0)),0)*kInvPi*c.W;
     if(isfinite(e)&&e>=0){neighbourEst+=e;++neighbourCount;}}}
   if(dot(n,c.receiverNormal)<.9f)continue;
+  missSum+=c.miss;++missCount;
   const float3 nqOrigin=c.receiver;
 #else
   const GIFrozenReceiver nq=GIFrozenDecodeReceiver(uint2(q),g_tGBuffer1.Load(int3(q,0)),
@@ -157,6 +183,25 @@ void main(uint3 id:SV_DispatchThreadID) {
   if(GIRestirRandom(rng)*wSum<w){pick=c;pickTarget=t;}
  }
 
+#ifdef GI_RESTIR_LEAN
+ if(inactive){
+  // No usable neighbour: take this quad's traced pixel without the surface
+  // tests (thin geometry, edges), so the pixel never goes black.
+  const int2 qa=int2((id.xy&~1u)+ph);
+  if(accepted==0u&&qa.x<int(trainingWidth)&&qa.y<int(trainingHeight)){
+   const GIRestirSample c=GIRestirUnpack(giRestir[GIRestirIndex(uint2(qa),slot,trainingWidth,trainingHeight)]);
+   if(c.stamp==GIRestirStamp(frame)){
+    if(!missCount){missSum=c.miss;missCount=1u;}
+    if(c.W>0&&c.M>0u&&c.material<65534u){
+     const float t=GIRestirTargetAt(c.Lo,c.position,o,n);
+     const float w=t*c.W*float(min(c.M,mcap));
+     if(t>0&&isfinite(w)&&w>0){wSum+=w;M+=min(c.M,mcap);colourSum+=w*c.Lo/max(GIRestirLum(c.Lo),1e-8f);pick=c;pickTarget=t;}
+    }
+   }
+  }
+  cur.miss=missCount?missSum/float(missCount):0;
+ }
+#endif
  const float W=pickTarget>0&&wSum>0&&M>0?wSum/(float(M)*pickTarget):0;
  float3 hitPart=0;
 // R501: runtime A/B (Alt+PageUp cycle): bit 25 of the step constant selects
@@ -185,6 +230,13 @@ void main(uint3 id:SV_DispatchThreadID) {
 #endif
  const float3 result=throughput*scale*(hitPart+cur.miss);
  if(all(isfinite(result))&&all(result>=0))g_rwtDiffuseGIColorTarget[id.xy]=float4(result,1);
+#ifdef GI_RESTIR_LEAN
+ else if(inactive)g_rwtDiffuseGIColorTarget[id.xy]=0;
+ if(inactive){
+  const float3 v=pick.position-o;
+  g_rwtHitInfo[id.xy]=pickTarget>0&&all(isfinite(v))?length(v):65504.0f;
+ }
+#endif
 #ifndef GI_RESTIR_LEAN
  GIRestirFlicker(id.xy,frame,source.world,depth,GIRestirLum(hitPart+cur.miss));
 #endif

@@ -55,7 +55,7 @@ inline void Collect()noexcept {
   gi_gpu_fault::retiredFrame=owner->output.frame;
   if(owner->timing.Ready()){
    std::array<double,3> ms{};
-   if(owner->timing.ReadRetired(timingFrequency,ms))Log("GI_AUTO_R484 gpu_timing frame=%u rays=%u ray_ms=%.6f evaluator_ms=%.6f guide_ms=%.6f sampled_every=120 capture=0",owner->output.frame,owner->target.Selection().rayCount,ms[0],ms[1],ms[2]);
+   if(owner->timing.ReadRetired(timingFrequency,ms))Log("GI_AUTO_R484 gpu_timing frame=%u rays=%u ray_ms=%.6f evaluator_ms=%.6f guide_ms=%.6f sampled_every=120 capture=0 half_res=%u",owner->output.frame,owner->target.Selection().rayCount,ms[0],ms[1],ms[2],unsigned(owner->halfRes));
    else Log("GI_AUTO_R484 gpu_timing_read_failed frame=%u",owner->output.frame);
 #ifdef CONTROL_GI_RESTIR
    double lightingMs=0,spatialMs=0;
@@ -272,6 +272,15 @@ inline bool Ray(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RAYS_DESC*
   if(!id)return Skip(19,"invocation_pool_full");
   pending={scope.token,id,scope.frame,desc->Width,desc->Height,false,list,generation};
   auto replacement=*desc;replacement.RayGenerationShaderRecord=record;
+#if defined(CONTROL_GI_RESTIR_LEAN)
+  // R534 GI RES HALF: one ray launch per 2x2 quad. Only on the lean ReSTIR
+  // path (its spatial pass fills the untraced pixels); never for captures.
+  activeOwner->halfRes=gi_auto_capture::halfRes.load(std::memory_order_relaxed)&&(rays==2||rays==4)&&
+   activeOwner->pipelines&&activeOwner->pipelines->restirReady&&gi_auto_capture::restir.load()&&!auditPair&&!scene&&!collecting&&
+   desc->Width>=16&&desc->Height>=16;
+  if(activeOwner->halfRes){replacement.Width=(desc->Width+1)/2;replacement.Height=(desc->Height+1)/2;gi_auto_capture::halfFrames.fetch_add(1,std::memory_order_relaxed);}
+  else gi_auto_capture::fullFrames.fetch_add(1,std::memory_order_relaxed);
+#endif
   gi_gpu_fault::Track(scope.frame,list,false);
   native_lighting::gi_compute_hooks::Mute mute;activeOwner->PrepareProducer(list);activeOwner->timing.Mark(list,0);dispatch(list,&replacement);activeOwner->timing.Mark(list,1);activeOwner->timing.Resolve(list,0,2);
   if(collecting){++captureOrdinal;gi_auto_capture::recorded.store(captureOrdinal);}
