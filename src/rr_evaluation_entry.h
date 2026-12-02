@@ -141,7 +141,9 @@ static unsigned int RREvaluationEntry(unsigned int branch, ID3D12GraphicsCommand
     const auto stageTicket=RRStageTimingBegin(list,gi_stage_timing::Stage::Reconstruction);
     SetLastError(incomingError);
 #endif
+    const unsigned costToken=frame_cost::Begin(list,rrAttempt?frame_cost::RR:frame_cost::SR);
     const unsigned int result=rrEvaluationOriginal(list,evaluationFeature,parameters,callback);
+    frame_cost::End(list,costToken);
     const DWORD nativeError=GetLastError();
 #ifdef CONTROL_RR_GI_SEQUENCE
     RRStageTimingEnd(stageTicket,list);

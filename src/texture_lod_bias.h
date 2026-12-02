@@ -9,7 +9,7 @@
 namespace texture_lod_bias {
 inline constexpr float kFloors[] = {-100.0f, -1.0f, -0.5f, 0.0f}; // index 0 = native
 inline constexpr unsigned kModes = 4;
-inline std::atomic<unsigned> mode{0};
+inline std::atomic<unsigned> mode{2}; // R531 default MIN -0.5 (helped grates, game uses -2.0)
 inline std::atomic<unsigned> created{0}, clamped{0}, negative{0};
 inline std::atomic<int> minBiasCenti{1 << 20};
 using CreateSampler = void (STDMETHODCALLTYPE*)(ID3D12Device*, const D3D12_SAMPLER_DESC*, D3D12_CPU_DESCRIPTOR_HANDLE);

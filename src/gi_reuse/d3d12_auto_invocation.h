@@ -173,7 +173,8 @@ public:
 #ifdef CONTROL_GI_RESTIR_LEAN
    // R506 lean: spatial only straight after Lighting (no temporal pass, no stats).
    timing.Mark(list,6);restirTimed=true;
-   if(!pipelines->spatial.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,reservoirs)){
+   // R531: roiX=8192 sets control bit 22 (GI CLAMP); unused for audits here (pixels=false).
+   if(!pipelines->spatial.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,gi_auto_capture::restirClamp.load(std::memory_order_relaxed)?8192u:0u,0,false,textureMipOne_,false,false,reservoirs)){
     static std::atomic<bool> told{false};if(!told.exchange(true))Log("GI_RESTIR spatial_record_failed=1");
    }
 #else

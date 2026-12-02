@@ -12,6 +12,7 @@ inline std::atomic<bool> restir{true};
 // 0 = 5 taps / 24 px, 1 = 10 taps / 32 px, 2 = 10 taps / 32 px + stricter bright-sample filter.
 inline std::atomic<bool> restirPickOnly{true};
 inline std::atomic<unsigned> restirVariant{0};
+inline std::atomic<bool> restirClamp{true}; // R531 neighbour clamp (F10 GI CLAMP)
 inline gi_reuse::GIAuditRect Region(unsigned w,unsigned h){
  const auto p=phase.load();const unsigned c=(p==Countdown||p==Collecting)?frozenCenter.load():center.load();
  return gi_reuse::GIAuditRegion(w,h,c&65535u,c>>16);

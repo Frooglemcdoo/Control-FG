@@ -112,6 +112,8 @@ void main(uint3 id:SV_DispatchThreadID) {
  uint M=cur.M;
  const uint mcap=GI_RESTIR_MCAP*rays;
  const float angle0=GIRestirRandom(rng)*6.2831853f;
+ // R531 neighbour clamp statistics: depth-matched neighbours (any normal).
+ float neighbourEst=0;uint neighbourCount=0u,accepted=0u;
 
  // R505 A/B: bit 23 = wider sharing (10 taps within 32 px instead of 5 within 24).
  const bool wide=(trainingStepPacked&8388608u)!=0;
@@ -127,6 +129,9 @@ void main(uint3 id:SV_DispatchThreadID) {
   if(c.stamp!=GIRestirStamp(frame)||!(c.W>0)||c.M==0u||c.material>=65534u)continue;
   if(!(abs(c.depth-depth)<=.1f*max(depth,1e-3f)))continue;
 #ifdef GI_RESTIR_LEAN
+  {const float3 v0=c.position-c.receiver;const float d0=dot(v0,v0);
+   if(d0>1e-12f){const float e=GIRestirLum(c.Lo)*max(dot(c.receiverNormal,v0*rsqrt(d0)),0)*kInvPi*c.W;
+    if(isfinite(e)&&e>=0){neighbourEst+=e;++neighbourCount;}}}
   if(dot(n,c.receiverNormal)<.9f)continue;
   const float3 nqOrigin=c.receiver;
 #else
@@ -148,7 +153,7 @@ void main(uint3 id:SV_DispatchThreadID) {
   const uint Mq=min(c.M,mcap);
   const float w=t*c.W*float(Mq)*jacobian;
   if(!isfinite(w)||!(w>0))continue;
-  wSum+=w;M+=Mq;colourSum+=w*c.Lo/max(GIRestirLum(c.Lo),1e-8f);
+  wSum+=w;M+=Mq;colourSum+=w*c.Lo/max(GIRestirLum(c.Lo),1e-8f);++accepted;
   if(GIRestirRandom(rng)*wSum<w){pick=c;pickTarget=t;}
  }
 
@@ -163,6 +168,15 @@ void main(uint3 id:SV_DispatchThreadID) {
   }
  }else if(M>0&&all(isfinite(colourSum)))hitPart=colourSum/float(M);
 #ifdef GI_RESTIR_LEAN
+ // R531 neighbour clamp (F10 GI CLAMP, bit 22): a pixel that found fewer than
+ // two usable neighbours (hair, faces, thin objects) keeps only its own rays,
+ // which is where speckles survive. Cap its brightness at 4x the mean estimate
+ // of depth-matched neighbours. No history, so no ghosting or smearing.
+ if((trainingStepPacked&4194304u)&&accepted<2u&&neighbourCount>=2u){
+  const float cap=4.0f*neighbourEst/float(neighbourCount)+1e-4f;
+  const float l=GIRestirLum(hitPart);
+  if(isfinite(l)&&l>cap)hitPart*=cap/l;
+ }
  const float scale=1;
 #else
  const float4 fade=asfloat(giCB1[17]);const float nearEdge=fade.x-fade.y;
