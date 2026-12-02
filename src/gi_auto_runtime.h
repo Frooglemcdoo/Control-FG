@@ -23,7 +23,9 @@ inline gi_reuse::GIAutoPublishedTarget latest;
 inline Microsoft::WRL::ComPtr<ID3D12Device> guideDevice;
 inline gi_reuse::GIAutoGuideSession guideSession;
 inline gi_reuse::GIAuditPairCache pixelPairs;
-inline std::array<std::unique_ptr<gi_reuse::D3D12AutoScratch>,2> scratchCache;
+// R531: 6 slots (4 owners can be in flight) and stale-size slots are evicted,
+// so a resolution change no longer pins old buffers and forces fresh allocations.
+inline std::array<std::unique_ptr<gi_reuse::D3D12AutoScratch>,6> scratchCache;
 inline std::atomic<UINT64> scratchHits{0},scratchMisses{0};
 inline UINT64 timingFrequency=0;
 inline UINT64 pixelPairRequest=0;
@@ -149,7 +151,10 @@ inline void Collect()noexcept {
   // CollectReady proves completion and both recording seals. Published output
   // stays immutable; only private training/cells/ray-record storage is recycled.
   auto scratch=owner->ReleaseRetiredScratch();
-  if(scratch)for(auto& slot:scratchCache)if(!slot){slot=std::move(scratch);break;}
+  if(scratch){
+   for(auto& slot:scratchCache)if(slot&&(slot->width!=scratch->width||slot->height!=scratch->height||slot->rays!=scratch->rays))slot.reset();
+   for(auto& slot:scratchCache)if(!slot){slot=std::move(scratch);break;}
+  }
  }
 }
 inline UINT64 Before(ID3D12CommandQueue* q,UINT count,ID3D12CommandList*const* lists)noexcept{return initialized.load()?router->Before(q,count,lists):0;}

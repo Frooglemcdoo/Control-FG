@@ -27,7 +27,12 @@ public:
  bool restirReady=false;
  std::mutex reservoirMutex;
  Microsoft::WRL::ComPtr<ID3D12Resource> reservoirs;
- std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> retiredReservoirs;
+ // R531: retired buffers are released after 32 further GI frames (frames in
+ // flight are at most a few); they used to be kept forever, leaking VRAM on
+ // every resolution change.
+ struct RetiredReservoir {Microsoft::WRL::ComPtr<ID3D12Resource> buffer;UINT64 call=0;};
+ std::vector<RetiredReservoir> retiredReservoirs;
+ UINT64 reservoirCalls=0;
  UINT reservoirWidth=0,reservoirHeight=0;
  static constexpr UINT64 kReservoirStride=48;
  // R497 stats: 128-frame ring of two records after the two reservoir slots,
@@ -41,6 +46,8 @@ public:
  // buffers are retired, never released while frames may still use them.
  D3D12_GPU_VIRTUAL_ADDRESS Reservoirs(ID3D12Device* device,UINT width,UINT height,bool* created=nullptr)noexcept {
   std::lock_guard<std::mutex> lock(reservoirMutex);
+  ++reservoirCalls;
+  for(size_t i=0;i<retiredReservoirs.size();)if(reservoirCalls-retiredReservoirs[i].call>32){retiredReservoirs.erase(retiredReservoirs.begin()+i);}else ++i;
   if(reservoirs&&reservoirWidth==width&&reservoirHeight==height)return reservoirs->GetGPUVirtualAddress();
   if(!device||!width||!height)return 0;
   D3D12_HEAP_PROPERTIES hp{};hp.Type=D3D12_HEAP_TYPE_DEFAULT;hp.CreationNodeMask=hp.VisibleNodeMask=1;
@@ -54,7 +61,7 @@ public:
   rd.DepthOrArraySize=rd.MipLevels=1;rd.SampleDesc.Count=1;rd.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;rd.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
   Microsoft::WRL::ComPtr<ID3D12Resource> fresh;
   if(FAILED(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&rd,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,nullptr,IID_PPV_ARGS(&fresh)))||!fresh)return 0;
-  if(reservoirs)retiredReservoirs.push_back(std::move(reservoirs));
+  if(reservoirs)retiredReservoirs.push_back({std::move(reservoirs),reservoirCalls});
   reservoirs=std::move(fresh);reservoirWidth=width;reservoirHeight=height;if(created)*created=true;
   return reservoirs->GetGPUVirtualAddress();
  }

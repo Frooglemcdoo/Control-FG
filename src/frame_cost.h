@@ -110,7 +110,7 @@ inline void Report() noexcept {
     unsigned long long retained = 0, scratch = 0; unsigned owners = 0;
     if (memoryStats) memoryStats(retained, owners, scratch);
     constexpr double MiB = 1024.0 * 1024.0;
-    Log("VRAM_R531 usage_mib=%.0f budget_mib=%.0f peak_mib=%.0f sample_valid=%u mod_gi_owners_mib=%.0f gi_owners=%u mod_gi_scratch_cache_mib=%.0f mod_restir_reservoirs_mib=%.0f",
+    Log("VRAM_R531 usage_mib=%.0f budget_mib=%.0f peak_mib=%.0f sample_valid=%u mod_gi_owners_mib=%.0f gi_owners=%u mod_gi_scratch_cache_mib=%.0f mod_restir_reservoirs_created_mib=%.0f",
         vramProbeLocalUsageBytes.load() / MiB, vramProbeLocalBudgetBytes.load() / MiB, vramProbePeakLocalUsageBytes.load() / MiB, vramProbeSampleValid.load(),
         retained / MiB, owners, scratch / MiB, gi_auto_capture::restirReservoirBytes.load() / MiB);
     buildCounts = 0; samples = 0;
