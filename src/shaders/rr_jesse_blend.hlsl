@@ -7,7 +7,11 @@
 //                 neighbourhood (brightest RGB channel); cap at 1.5x median,
 //                 then 60% blend toward the mean of the inlier pixels
 //                 (<= 2x median).
-//  mode 3 SHOW MASK: tints covered pixels magenta (to check the mask).
+//  mode 3 SHOW MASK: covered pixels become flat magenta (R544: constant, so no
+//                 speckle in the input can survive into it).
+//  mode 4 FLAT TEST: covered pixels become the mean of a wide (17x17, sparse)
+//                 character neighbourhood. If RR still shows speckles on a
+//                 flat input, RR creates them (guides/history), not the GI.
 // Background pixels are never read for a character pixel and are copied
 // unchanged. Current frame only, no history.
 Texture2D<float4> SourceColor : register(t0);
@@ -24,7 +28,21 @@ void BlendCharacter(uint3 id : SV_DispatchThreadID)
     if (id.x >= width || id.y >= height) return;
     const float4 c = SourceColor.Load(int3(id.xy,0));
     if (mode == 0u || !Covered(int2(id.xy)) || !all(isfinite(c))) { OutputColor[id.xy] = c; return; }
-    if (mode == 3u) { OutputColor[id.xy] = float4(lerp(max(c.rgb,0.0f), float3(1,0,1)*max(MaxChannel(c.rgb),0.05f), 0.6f), c.a); return; }
+    if (mode == 3u) { OutputColor[id.xy] = float4(0.5f, 0.0f, 0.5f, c.a); return; }
+    if (mode == 4u)
+    {
+        float3 sum = 0; uint count = 0;
+        [unroll] for (int fy = -8; fy <= 8; fy += 2)
+        [unroll] for (int fx = -8; fx <= 8; fx += 2)
+        {
+            const int2 p = clamp(int2(id.xy) + int2(fx,fy), int2(0,0), int2(int(width)-1, int(height)-1));
+            if (!Covered(p)) continue;
+            const float3 v = max(SourceColor.Load(int3(p,0)).rgb, 0.0f);
+            if (all(isfinite(v))) { sum += v; ++count; }
+        }
+        OutputColor[id.xy] = count ? float4(sum / float(count), c.a) : c;
+        return;
+    }
     float3 col[25]; float lum[25]; uint n = 0;
     float3 nearSum = 0; uint nearCount = 0;
     [unroll] for (int dy = -2; dy <= 2; ++dy)

@@ -32,8 +32,8 @@ inline void Refresh(HWND panel) noexcept {
   SetWindowTextW(GetDlgItem(panel,11),names[gi_auto_capture::giMode.load()%gi_auto_capture::kGIModes]);}
  {static const wchar_t* const fixes[]={L"NATIVE GI FIX: OFF",L"NATIVE GI FIX: DESPECKLE",L"NATIVE GI FIX: +HISTORY"};
   SetWindowTextW(GetDlgItem(panel,13),fixes[gi_auto_capture::nativeFix.load()%gi_auto_capture::kNativeFixes]);}
- {static const wchar_t* const blends[]={L"JESSE BLEND: OFF",L"JESSE BLEND: LIGHT",L"JESSE BLEND: STRONG",L"JESSE BLEND: SHOW MASK"};
-  SetWindowTextW(GetDlgItem(panel,14),blends[control_rr::rrUserJesseBlend.load()%4u]);}
+ {static const wchar_t* const blends[]={L"JESSE BLEND: OFF",L"JESSE BLEND: LIGHT",L"JESSE BLEND: STRONG",L"JESSE BLEND: SHOW MASK",L"JESSE BLEND: FLAT TEST"};
+  SetWindowTextW(GetDlgItem(panel,14),blends[control_rr::rrUserJesseBlend.load()%5u]);}
  SetWindowTextW(GetDlgItem(panel,12),gi_auto_capture::history.load()?L"GI HISTORY: ON":L"GI HISTORY: OFF");
  SetWindowTextW(GetDlgItem(panel,10),gi_auto_capture::halfRes.load()?L"GI RES: HALF (1/4 RAYS)":L"GI RES: FULL");
  SetWindowTextW(GetDlgItem(panel,5),control_rr_capture_ui::Busy()?L"CAPTURE: RECORDING":L"CAPTURE MOTION");
@@ -95,7 +95,7 @@ inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp)
    gi_auto_dispatch::autoRays.store(next==0u);
    gi_auto_dispatch::rayOverride.store(next,std::memory_order_relaxed);
    Log("GI_RAYS_PANEL_R532 mode=%s rays=%u",next?"fixed":"auto",gi_auto_dispatch::LaunchRays());}
-  else if(id==14){const unsigned next=(control_rr::rrUserJesseBlend.load()+1u)%4u;control_rr::rrUserJesseBlend.store(next);Log("RR_JESSE_BLEND_R542 mode=%u",next);}
+  else if(id==14){const unsigned next=(control_rr::rrUserJesseBlend.load()+1u)%5u;control_rr::rrUserJesseBlend.store(next);Log("RR_JESSE_BLEND_R542 mode=%u",next);}
   else if(id==13){const unsigned next=(gi_auto_capture::nativeFix.load()+1u)%gi_auto_capture::kNativeFixes;gi_auto_capture::nativeFix.store(next);Log("GI_NATIVE_FIX_R541 mode=%u",next);}
   else if(id==12){const bool next=!gi_auto_capture::history.load();gi_auto_capture::history.store(next);Log("GI_HISTORY_R540 enabled=%u",unsigned(next));}
   else if(id==11){const unsigned next=(gi_auto_capture::giMode.load()+1u)%gi_auto_capture::kGIModes;
