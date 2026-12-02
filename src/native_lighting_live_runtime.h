@@ -794,6 +794,7 @@ inline void InstallLiveDiagnostic(ID3D12Device* device) noexcept {
     StartOverlay();
 }
 } // namespace native_lighting
+#include "texture_lod_bias.h"
 #if defined(CONTROL_RR_RESTORED)
 #include "ui/rr_controls.h"
 #elif defined(CONTROL_REBLUR_ONLY)

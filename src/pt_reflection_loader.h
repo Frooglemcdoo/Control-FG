@@ -852,6 +852,8 @@ static HRESULT STDMETHODCALLTYPE PTReflectionHookCreateComputePipelineState(
 static bool PTReflectionInstallComputePsoHookOnDevice(ID3D12Device* device) noexcept {
     if(!device)return false;
     native_lighting::InstallLiveDiagnostic(device);
+    native_lighting::rt_shadow_capture::onRootBytes=&texture_lod_bias::InspectRoot;
+    texture_lod_bias::Install(device);
 
     void** vtable=nullptr;
     __try {vtable=*reinterpret_cast<void***>(device);}

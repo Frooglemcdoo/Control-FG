@@ -22,8 +22,10 @@ inline void Refresh(HWND panel) noexcept {
  SetWindowTextW(GetDlgItem(panel,3),clamp==control_rr_clamp::Mode::Native?L"REF CLAMP: NATIVE":clamp==control_rr_clamp::Mode::Bypass?L"REF CLAMP: BYPASS":L"REF CLAMP: 60%");
  wchar_t text[64]{};const unsigned fixedRays=gi_auto_dispatch::LaunchRays();
  const unsigned rays=fixedRays?fixedRays:control_rr::GISampleRequested();
- if(fixedRays)swprintf_s(text,L"GI RAYS: %u",rays);
+ if(fixedRays==1u)wcscpy_s(text,L"GI RAYS: 1 (NO RESTIR)");
+ else if(fixedRays)swprintf_s(text,L"GI RAYS: %u",rays);
  else if(rays)swprintf_s(text,L"GI RAYS: %u",rays);else wcscpy_s(text,L"GI RAYS: NATIVE");SetWindowTextW(GetDlgItem(panel,4),text);
+ SetWindowTextW(GetDlgItem(panel,8),texture_lod_bias::Label());
  SetWindowTextW(GetDlgItem(panel,5),control_rr_capture_ui::Busy()?L"CAPTURE: RECORDING":L"CAPTURE MOTION");
  SetWindowTextW(GetDlgItem(panel,6),L"PACKAGE CAPTURE");
  { // R524: spotlight shadow ray aim (projection cone apex vs light emitter)
@@ -35,7 +37,7 @@ inline void Refresh(HWND panel) noexcept {
  }
  SetWindowTextW(GetDlgItem(panel,9),control_rr::RRUserLabel());
  SetWindowTextW(GetDlgItem(panel,10),gi_scene_capture::Motion()?(control_rr_capture_ui::state.load()==control_rr_capture_ui::State::Idle?L"Ready to capture motion.":control_rr_capture_ui::detail.load()):L"Capture requires the fresh-capture launcher.");
- for(int i=1;i<=5;++i)EnableWindow(GetDlgItem(panel,i),!control_rr_capture_ui::Busy()&&(i!=4||!fixedRays));
+ for(int i=1;i<=5;++i)EnableWindow(GetDlgItem(panel,i),!control_rr_capture_ui::Busy());
 }
 inline void Package(HWND panel) noexcept {
  wchar_t path[32768]{};if(!GetModuleFileNameW(selfModule,path,32768))return;
@@ -62,7 +64,7 @@ inline void Capture(HWND panel) noexcept {
 inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp) noexcept {
  if(message==WM_CREATE){
   CreateWindowW(L"STATIC",L"CONTROLTOH R495 - CAPTURE FIX 1",WS_CHILD|WS_VISIBLE,12,10,396,22,window,nullptr,selfModule,nullptr);
-  for(int i=1;i<=7;++i){auto b=CreateWindowW(L"BUTTON",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,12+((i-1)%2)*200,40+((i-1)/2)*42,192,34,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(i)),selfModule,nullptr);SendMessageW(b,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);}
+  for(int i=1;i<=8;++i){auto b=CreateWindowW(L"BUTTON",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,12+((i-1)%2)*200,40+((i-1)/2)*42,192,34,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(i)),selfModule,nullptr);SendMessageW(b,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);}
   CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,214,396,24,window,reinterpret_cast<HMENU>(9),selfModule,nullptr);
   CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,242,396,36,window,reinterpret_cast<HMENU>(10),selfModule,nullptr);
   Refresh(window);return 0;
@@ -75,6 +77,12 @@ inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp)
   if(id==1){std::lock_guard<std::recursive_mutex> lock(fgSettingsMutex);if(control_settings::Write(control_settings::Definition(control_settings::Key::RayReconstruction),!control_rr::RRUserRequested()))FGSettingsMarkSettingsDirty();}
   else if(id==2){if(gi_evaluator::Enabled())gi_evaluator::Toggle();else if(gi_live_toggle::ready.load())gi_live_toggle::Toggle();}
   else if(id==3)control_rr_clamp::requestedMode.store(control_rr_clamp::Next(control_rr_clamp::requestedMode.load()));
+  else if(id==4&&gi_auto_dispatch::LaunchRays()){ // R529: 4 -> 2 -> 1 -> 4
+   const UINT now=gi_auto_dispatch::LaunchRays();const UINT next=now>=4u?2u:now==2u?1u:4u;
+   gi_auto_dispatch::rayOverride.store(next,std::memory_order_relaxed);
+   Log("GI_RAYS_PANEL_R529 rays=%u owned_restir=%u",next,unsigned(next!=1u));}
+  else if(id==8){const unsigned next=(texture_lod_bias::mode.load()+1)%texture_lod_bias::kModes;texture_lod_bias::mode.store(next);
+   Log("TEX_BIAS_R529 selected=%u floor=%.2f note=reload_checkpoint_to_rebuild_samplers",next,double(texture_lod_bias::kFloors[next]));texture_lod_bias::Report();}
   else if(id==4&&!gi_auto_dispatch::LaunchRays()){std::lock_guard<std::recursive_mutex> lock(fgSettingsMutex);if(control_settings::Write(control_settings::Definition(control_settings::Key::GlobalIlluminationSamples),control_rr::NextGISampleRequest(control_rr::GISampleRequested())))FGSettingsMarkSettingsDirty();}
   else if(id==5)Capture(window);
   else if(id==6)Package(window);

@@ -14,6 +14,9 @@ inline bool Enabled()noexcept {
  return false;
 #endif
 }
+// R529: F10 GI RAYS test override (4/2/1; 0 = launch default). 1 ray is outside
+// the Owned GI producer (2/4/10), so it renders native 1-ray GI without ReSTIR.
+inline std::atomic<UINT> rayOverride{0};
 inline UINT LaunchRays()noexcept {
  static const UINT rays=[] {char value[8]{};const auto n=GetEnvironmentVariableA("CONTROLTOH_GI_AUTO_RAYS",value,8);
   // CONTROL_GI_DEFAULT_RAYS selects the launch default (R495: 4). 2/4/10 may be forced.
@@ -21,7 +24,9 @@ inline UINT LaunchRays()noexcept {
 #define CONTROL_GI_DEFAULT_RAYS 4u
 #endif
   return !n?UINT(CONTROL_GI_DEFAULT_RAYS):(n==1&&value[0]=='2')?2u:(n==1&&value[0]=='4')?4u:(n==2&&value[0]=='1'&&value[1]=='0'?10u:0u);}();
- return Enabled()?rays:0;
+ if(!Enabled())return 0;
+ const UINT forced=rayOverride.load(std::memory_order_relaxed);
+ return forced?forced:rays;
 }
 inline std::atomic<void(*)(bool)noexcept> bypassed{nullptr};
 inline void Bypassed(bool evaluator)noexcept {if(const auto callback=bypassed.load())callback(evaluator);}

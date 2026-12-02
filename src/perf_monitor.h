@@ -20,6 +20,7 @@ inline void Emit(const perf::Sample& s, double ms) noexcept {
     if (lastPresent[i] != s.present) { lastPresent[i] = s.present; ++frames[i]; }
 }
 inline void Report() noexcept {
+    texture_lod_bias::Report();
     char text[1024]; int used = 0;
     for (unsigned i = 1; i < perf::kStageCount && used < 900; ++i) if (frames[i]) {
         used += snprintf(text + used, sizeof(text) - used, " %s=%.3f", perf::Name(static_cast<perf::Stage>(i)), sums[i] / frames[i]);
