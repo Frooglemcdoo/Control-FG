@@ -67,6 +67,7 @@ inline void SampleVram() noexcept {
     } else if (pressure && use < 0.88) { pressure = false; Log("VRAM_PRESSURE_R533 cleared usage_mib=%llu budget_mib=%llu", local.CurrentUsage >> 20, local.Budget >> 20); }
 }
 
+namespace gpu_frame { inline void Init(ID3D12Device* device) noexcept; }
 inline void Init(ID3D12Device* device) noexcept {
     int expected = 0;
     if (!device || !state.compare_exchange_strong(expected, 2)) return;
