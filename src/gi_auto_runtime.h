@@ -325,7 +325,13 @@ inline bool Shade(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z)noexcept 
 // R538 GI MODE 3: despeckle the game's own 1-ray GI right after its evaluator.
 inline bool NativePost(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z)noexcept {
  const unsigned giMode=gi_auto_capture::giMode.load(std::memory_order_relaxed);
- const bool despeckle=giMode==3u,history=giMode>=3u&&gi_auto_capture::history.load(std::memory_order_relaxed);
+ bool despeckle=giMode==3u,history=giMode>=3u&&gi_auto_capture::history.load(std::memory_order_relaxed);
+ // R541: with F10 GI: NATIVE (Owned GI off, the game's original GI) the NATIVE
+ // GI FIX button decides: despeckle, or despeckle + history.
+ if(!gi_reuse::ownedRequested.load(std::memory_order_relaxed)){
+  const unsigned fix=gi_auto_capture::nativeFix.load(std::memory_order_relaxed);
+  despeckle=fix==1u;history=fix==2u;
+ }
  if((!despeckle&&!history)||!list||z!=1||native_lighting::gi_compute_hooks::Muted())return false;
  UINT mode=0,modeBytes=sizeof(mode);
  if(FAILED(list->GetPrivateData(native_lighting::gi_evaluator::kMode,&modeBytes,&mode))||modeBytes!=sizeof(mode)||!mode)return false;

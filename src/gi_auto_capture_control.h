@@ -18,6 +18,10 @@ inline constexpr unsigned kGIModes=5;
 inline std::atomic<unsigned long long> despeckled{0};
 // R540 F10 GI HISTORY (default on): temporal accumulation before the denoiser.
 inline std::atomic<bool> history{true};
+// R541 F10 NATIVE GI FIX, used when GI is set to NATIVE (the game's original GI):
+// 0 off, 1 despeckle (single-pixel outlier cap), 2 despeckle + history.
+inline std::atomic<unsigned> nativeFix{1};
+inline constexpr unsigned kNativeFixes=3;
 inline std::atomic<unsigned long long> historyRecorded{0};
 inline std::atomic<unsigned long long> halfFrames{0},fullFrames{0};
 // R505: ReSTIR is spatial only (no temporal history). Variant for the A/B:
