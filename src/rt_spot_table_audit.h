@@ -434,6 +434,8 @@ using BeginTiming = UINT64 (*)(ID3D12CommandQueue*,UINT,ID3D12CommandList*const*
 using EndTiming = void (*)(ID3D12CommandQueue*,UINT64) noexcept;
 using InstanceObserver=void (*)(ID3D12CommandQueue*,UINT,ID3D12CommandList*const*) noexcept;
 inline std::atomic<InstanceObserver> instanceObserver{nullptr};
+// R536: frame_cost GPU frame span (first DIRECT submit after Present).
+inline std::atomic<InstanceObserver> submitObserver{nullptr};
 inline std::atomic<BeginTiming> beginTiming{nullptr};
 inline std::atomic<EndTiming> endTiming{nullptr};
 inline std::atomic<BeginTiming> beginGeometry{nullptr};
@@ -443,7 +445,8 @@ inline std::atomic<EndTiming> endIntegration{nullptr};
 inline void STDMETHODCALLTYPE ExecuteHook(ID3D12CommandQueue* queue,UINT count,ID3D12CommandList*const* lists) {
     const auto original=LookupQueue(queue).execute;
     if(submitDepth){original(queue,count,lists);return;}
-    ++submitDepth;const auto liveToken=GINativeSubmission::Before(queue,count,lists);CaptureLease lease;QueueCall call;
+    ++submitDepth;if(const auto observe=submitObserver.load(std::memory_order_relaxed))observe(queue,count,lists);
+    const auto liveToken=GINativeSubmission::Before(queue,count,lists);CaptureLease lease;QueueCall call;
     if(lease)call=BeginQueueCall(queue,QueueOperation::Execute,count,lists);
     rt_spot_capture_runtime::BeforeExecute(queue,count,lists);
     const auto timer=beginTiming.load();

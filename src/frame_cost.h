@@ -87,10 +87,114 @@ inline void Init(ID3D12Device* device) noexcept {
     }
     mapped = static_cast<UINT64*>(map);
     OpenAdapter(device);
+    gpu_frame::Init(device);
     LARGE_INTEGER f{}, q{}; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&q); qpcFrequency = f.QuadPart; windowStart = q.QuadPart;
     state = 1;
     Log("FRAME_COST_R531 ready=1 interval=%u timestamp_hz=%llu live_vram=%u", kInterval, frequency, unsigned(bool(vramAdapter)));
 }
+
+// R536: whole-frame GPU span. Every 8th frame a timestamp is written on the
+// game's DIRECT queue right before the first submission after Present (frame
+// start) and another at Present (frame end). gpu_frame_ms = GPU time from the
+// frame's first work to its last; if it is well below the frame time the GPU
+// sits idle (CPU, pacing or a wait on another queue sets the frame rate).
+// gpu_start_delay_ms = how long the frame's first work waited on the GPU after
+// the CPU submitted it (near 0: GPU starved; about a frame or more: GPU-bound).
+namespace gpu_frame {
+inline constexpr unsigned kSlots = 16, kEvery = 8;
+struct Slot {
+    Microsoft::WRL::ComPtr<ID3D12CommandAllocator> a0, a1;
+    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> l0, l1;
+    Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
+    std::atomic<int> state{0}; // 0 free, 1 armed, 2 started, 3 ended
+    UINT64 fence = 0, calGpu = 0, calCpu = 0, gpuFrequency = 0;
+    long long cpuSubmit = 0;
+};
+inline Slot slots[kSlots];
+inline Microsoft::WRL::ComPtr<ID3D12QueryHeap> heap;
+inline Microsoft::WRL::ComPtr<ID3D12Resource> readback;
+inline Microsoft::WRL::ComPtr<ID3D12Fence> fence;
+inline UINT64* mapped = nullptr;
+inline UINT64 fenceNext = 0;
+inline std::atomic<int> armed{-1};
+inline std::atomic<bool> ready{false};
+inline double spanSum = 0, delaySum = 0; inline unsigned samples = 0;
+inline void Init(ID3D12Device* device) noexcept {
+    D3D12_QUERY_HEAP_DESC hd{D3D12_QUERY_HEAP_TYPE_TIMESTAMP, kSlots * 2, 0};
+    D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_READBACK};
+    D3D12_RESOURCE_DESC rd{}; rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER; rd.Width = kSlots * 2 * 8;
+    rd.Height = 1; rd.DepthOrArraySize = 1; rd.MipLevels = 1; rd.SampleDesc.Count = 1; rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    if (FAILED(device->CreateQueryHeap(&hd, IID_PPV_ARGS(&heap))) ||
+        FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&readback))) ||
+        FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)))) return;
+    for (auto& s : slots) {
+        if (FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&s.a0))) ||
+            FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&s.a1))) ||
+            FAILED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, s.a0.Get(), nullptr, IID_PPV_ARGS(&s.l0))) ||
+            FAILED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, s.a1.Get(), nullptr, IID_PPV_ARGS(&s.l1)))) return;
+        s.l0->Close(); s.l1->Close();
+    }
+    void* map = nullptr; if (FAILED(readback->Map(0, nullptr, &map)) || !map) return;
+    mapped = static_cast<UINT64*>(map);
+    ready = true;
+}
+// Called inside the queue hook (submitDepth > 0, so our own submit goes straight through).
+inline void OnSubmit(ID3D12CommandQueue* queue, UINT, ID3D12CommandList* const*) noexcept {
+    if (!ready.load(std::memory_order_relaxed) || armed.load(std::memory_order_relaxed) < 0 || !queue) return;
+    if (queue->GetDesc().Type != D3D12_COMMAND_LIST_TYPE_DIRECT) return;
+    const int i = armed.exchange(-1);
+    if (i < 0) return;
+    Slot& s = slots[i];
+    if (FAILED(s.a0->Reset()) || FAILED(s.l0->Reset(s.a0.Get(), nullptr))) { s.state = 0; return; }
+    s.l0->EndQuery(heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, UINT(i) * 2);
+    if (FAILED(s.l0->Close())) { s.state = 0; return; }
+    s.queue = queue;
+    if (FAILED(queue->GetTimestampFrequency(&s.gpuFrequency)) || FAILED(queue->GetClockCalibration(&s.calGpu, &s.calCpu))) s.gpuFrequency = 0;
+    LARGE_INTEGER q{}; QueryPerformanceCounter(&q); s.cpuSubmit = q.QuadPart;
+    ID3D12CommandList* list[] = {s.l0.Get()}; queue->ExecuteCommandLists(1, list);
+    s.state = 2;
+}
+inline void Present(unsigned long long present, long long qpcFrequency) noexcept {
+    if (!ready.load(std::memory_order_relaxed)) return;
+    // Harvest finished samples.
+    const UINT64 done = fence->GetCompletedValue();
+    for (unsigned i = 0; i < kSlots; ++i) {
+        Slot& s = slots[i];
+        if (s.state.load() != 3 || s.fence > done) continue;
+        const UINT64 a = mapped[i * 2], b = mapped[i * 2 + 1];
+        if (s.gpuFrequency && a && b > a) {
+            const double span = 1000.0 * double(b - a) / double(s.gpuFrequency);
+            const double startCpu = double(s.calCpu) + (double(a) - double(s.calGpu)) * double(qpcFrequency) / double(s.gpuFrequency);
+            const double delay = 1000.0 * (startCpu - double(s.cpuSubmit)) / double(qpcFrequency);
+            if (span < 1000.0 && delay > -50.0 && delay < 1000.0) { spanSum += span; delaySum += delay; ++samples; }
+        }
+        s.queue.Reset(); s.state = 0;
+    }
+    // End the frame that started after the previous Present.
+    for (unsigned i = 0; i < kSlots; ++i) {
+        Slot& s = slots[i];
+        if (s.state.load() != 2) continue;
+        if (SUCCEEDED(s.a1->Reset()) && SUCCEEDED(s.l1->Reset(s.a1.Get(), nullptr))) {
+            s.l1->EndQuery(heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, i * 2 + 1);
+            s.l1->ResolveQueryData(heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, i * 2, 2, readback.Get(), UINT64(i) * 16);
+            if (SUCCEEDED(s.l1->Close())) {
+                mapped[i * 2] = mapped[i * 2 + 1] = 0;
+                ID3D12CommandList* list[] = {s.l1.Get()}; s.queue->ExecuteCommandLists(1, list);
+                s.fence = ++fenceNext; s.queue->Signal(fence.Get(), s.fence); s.state = 3; continue;
+            }
+        }
+        s.queue.Reset(); s.state = 0;
+    }
+    // Arm a sample for the next frame.
+    if (present % kEvery == 0 && armed.load() < 0)
+        for (unsigned i = 0; i < kSlots; ++i) { int expected = 0; if (slots[i].state.compare_exchange_strong(expected, 1)) { armed = int(i); break; } }
+}
+inline void Report(double& span, double& delay, unsigned& count) noexcept {
+    count = samples; span = samples ? spanSum / samples : 0; delay = samples ? delaySum / samples : 0;
+    spanSum = delaySum = 0; samples = 0;
+}
+}
+inline void OnSubmit(ID3D12CommandQueue* queue, UINT count, ID3D12CommandList* const* lists) noexcept { gpu_frame::OnSubmit(queue, count, lists); }
 // Returns a token (query index + 1) or 0 when this call is not sampled.
 inline unsigned Begin(ID3D12GraphicsCommandList* list, Stage stage) noexcept {
     if (state.load(std::memory_order_relaxed) != 1 || !list) return 0;
@@ -138,8 +242,10 @@ inline void Report() noexcept {
     for (unsigned s = 0; s < Count && used < 450; ++s)
         used += snprintf(text + used, sizeof(text) - used, " %s=%.3f", kNames[s], samples ? sums[s] / samples : 0.0);
     text[used] = 0;
-    Log("FRAME_COST_R531 window_s=10 samples=%u frame_ms=%.2f%s bvh_builds_per_frame=%.1f skipped_non_direct=%u overflow=%u",
-        samples, hitch_check::average, text, samples ? double(buildCounts) / samples : 0.0, skippedType.exchange(0), overflow.exchange(0));
+    double gpuSpan = 0, gpuDelay = 0; unsigned gpuSamples = 0; gpu_frame::Report(gpuSpan, gpuDelay, gpuSamples);
+    Log("FRAME_COST_R531 window_s=10 samples=%u frame_ms=%.2f%s bvh_builds_per_frame=%.1f skipped_non_direct=%u overflow=%u gpu_frame_ms=%.2f gpu_start_delay_ms=%.2f gpu_frame_samples=%u gi_res=%s",
+        samples, hitch_check::average, text, samples ? double(buildCounts) / samples : 0.0, skippedType.exchange(0), overflow.exchange(0),
+        gpuSpan, gpuDelay, gpuSamples, gi_auto_capture::halfRes.load() ? "half" : "full");
     for (unsigned s = 0; s < Count; ++s) { sums[s] = 0; seen[s] = 0; }
     // VRAM: OS view (usage/budget, from the VRAM probe) and what the mod itself holds.
     unsigned long long retained = 0, scratch = 0; unsigned owners = 0;
@@ -153,6 +259,7 @@ inline void Report() noexcept {
 inline void Present(unsigned long long present) noexcept {
     if (state.load() != 1) return;
     if (present % 30 == 0) SampleVram();
+    gpu_frame::Present(present, qpcFrequency);
     for (auto& region : regions)
         if (region.armed.load() && present >= region.present + kReadDelay) { Harvest(region); region.armed = false; }
     if (present % kInterval == 0) {
