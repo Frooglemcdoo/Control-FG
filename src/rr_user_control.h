@@ -41,6 +41,9 @@ inline std::atomic<unsigned int> rrUserPresetCreateConfirmed{0};
 inline std::atomic<unsigned long long> rrUserPresetCreateGeneration{0};
 enum class RRSkinMode : unsigned int { Off=0, Responsivity=1 };
 inline std::atomic<unsigned int> rrUserSkinMode{static_cast<unsigned int>(RRSkinMode::Off)};
+// R542 F10 JESSE BLEND: 0 off, 1 light, 2 strong. While on, the character
+// coverage replay (old skin experiment) runs to provide the mask.
+inline std::atomic<unsigned int> rrUserJesseBlend{1};
 inline void RRUserCaptureFailure(RRWaitReason reason) noexcept {
  rrUserCaptureReason.store(reason,std::memory_order_release);
 }
@@ -126,7 +129,7 @@ inline unsigned long long RRUserPresetCreateGeneration() noexcept {return rrUser
 inline const wchar_t* RRUserPresetLabelW() noexcept {return L"F";}
 inline const char* RRUserPresetLabel() noexcept {return "F";}
 inline RRSkinMode RRUserSkinModeValue() noexcept {return static_cast<RRSkinMode>(rrUserSkinMode.load(std::memory_order_acquire));}
-inline bool RRUserSkinResponsivity() noexcept {return RRUserSkinModeValue()==RRSkinMode::Responsivity;}
+inline bool RRUserSkinResponsivity() noexcept {return RRUserSkinModeValue()==RRSkinMode::Responsivity||rrUserJesseBlend.load(std::memory_order_relaxed)!=0;}
 inline void RRUserSetSkinMode(RRSkinMode mode) noexcept {rrUserSkinMode.store(static_cast<unsigned int>(mode),std::memory_order_release);}
 inline const char* RRUserSkinModeLabel() noexcept {return RRUserSkinResponsivity()?"responsivity":"off";}
 inline bool RRUserSharpnessOverrideEnabled() noexcept {return rrUserSharpnessOverride.load(std::memory_order_acquire);}

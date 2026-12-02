@@ -60,6 +60,7 @@ static unsigned int RREvaluationEntry(unsigned int branch, ID3D12GraphicsCommand
     static control_rr_clamp::History clampHistory;
     static control_rr::DistanceBindingHistory distanceHistory;
     void* evaluationFeature=feature;bool presetReset=false;unsigned activePreset=0;
+    ID3D12Resource* jesseColor=nullptr; // R542: original Color to put back after RR
     if(rrNativeFrameEnabled&&branch==1&&!partial){
         if(!RRNativeResolveEvaluationPreset(list,feature,parameters,&evaluationFeature,&presetReset,&activePreset)){
             rrNativeFrame.Fail();control_rr::RRUserPublish(control_rr::RRUserStatus::Stopped);
@@ -71,6 +72,13 @@ static unsigned int RREvaluationEntry(unsigned int branch, ID3D12GraphicsCommand
         if(false&&guides&&control_rr::RRUserSkinResponsivity()){
             ID3D12Resource* character=RRDiffuseCharacterCurrent(in.frame,in.width,in.height);
             if(character)bindings.responsivity=RRSkinMaskBeforeEvaluation(list,character,in.width,in.height,in.frame);
+        }
+        // R542 JESSE BLEND: character-only speckle cap on RR's colour input.
+        if(guides&&control_rr::rrUserJesseBlend.load(std::memory_order_relaxed)){
+            ID3D12Resource* character=RRDiffuseCharacterCurrent(in.frame,in.width,in.height);
+            if(ID3D12Resource* blended=RRJesseBlendBeforeEvaluation(list,in.color,character,in.width,in.height,in.frame)){
+                RRNativeParameterApi{parameters}.Resource("Color",blended);jesseColor=in.color;
+            }
         }
         // Responsivity is supported only by F. Always clear it on other presets.
         if(activePreset!=control_rr::RRPresetF)bindings.responsivity=nullptr;
@@ -144,6 +152,7 @@ static unsigned int RREvaluationEntry(unsigned int branch, ID3D12GraphicsCommand
     const unsigned costToken=frame_cost::Begin(list,rrAttempt?frame_cost::RR:frame_cost::SR);
     const unsigned int result=rrEvaluationOriginal(list,evaluationFeature,parameters,callback);
     frame_cost::End(list,costToken);
+    if(jesseColor)RRNativeParameterApi{parameters}.Resource("Color",jesseColor); // R542
     const DWORD nativeError=GetLastError();
 #ifdef CONTROL_RR_GI_SEQUENCE
     RRStageTimingEnd(stageTicket,list);

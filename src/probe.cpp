@@ -1332,6 +1332,7 @@ static const bool sceneRawRegistered=[] {gi_scene_capture::rawTexture.store(&Rea
 #include "pt_reflection_diffuse_bridge_runtime.h"
 #include "rr_native_guides.h"
 #include "rr_skin_mask_runtime.h"
+#include "rr_jesse_blend_runtime.h"
 #include "rr_evaluation_entry.h"
 
 static bool RRNativeVramFindCacheEntry(void* parameters,void* feature,unsigned char** entryOut,
