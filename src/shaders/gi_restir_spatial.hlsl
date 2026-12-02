@@ -141,7 +141,10 @@ void main(uint3 id:SV_DispatchThreadID) {
 
  // R505 A/B: bit 23 = wider sharing (10 taps within 32 px instead of 5 within 24).
  const bool wide=(trainingStepPacked&8388608u)!=0;
- const uint taps=wide?10u:GI_RESTIR_SPATIAL_TAPS;
+ // R537: HALF traces a quarter of the pixels, so each pixel gathers more
+ // traced neighbours (8 instead of 5, all on the traced lattice) to keep about
+ // the same number of rays per pixel as FULL (fewer speckles and less flicker).
+ const uint taps=wide?10u:(half?8u:GI_RESTIR_SPATIAL_TAPS);
  const float radius=wide?32.0f:GI_RESTIR_SPATIAL_RADIUS;
  [loop]for(uint k=0u;k<taps;++k){
   // Golden-angle spiral with a per-pixel, per-frame rotation and radius jitter.
@@ -217,7 +220,9 @@ void main(uint3 id:SV_DispatchThreadID) {
  // two usable neighbours (hair, faces, thin objects) keeps only its own rays,
  // which is where speckles survive. Cap its brightness at 4x the mean estimate
  // of depth-matched neighbours. No history, so no ghosting or smearing.
- if((trainingStepPacked&4194304u)&&accepted<2u&&neighbourCount>=2u){
+ // R537: untraced HALF pixels have no own sample, so they are clamped unless
+ // at least three neighbours agree.
+ if((trainingStepPacked&4194304u)&&accepted<(inactive?3u:2u)&&neighbourCount>=2u){
   const float cap=4.0f*neighbourEst/float(neighbourCount)+1e-4f;
   const float l=GIRestirLum(hitPart);
   if(isfinite(l)&&l>cap)hitPart*=cap/l;

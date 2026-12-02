@@ -1192,7 +1192,8 @@ inline bool VramAllowsUpgrades() noexcept {
     const double usage=double(vramProbeLocalUsageBytes.load(std::memory_order_acquire));
     const double budget=double(vramProbeLocalBudgetBytes.load(std::memory_order_acquire));
     if(budget<=0)return true;
-    const bool tight=vramGuard?usage>0.78*budget:usage>0.85*budget;
+    // R537: 95% on / 90% off (85/78 paused sharpening too early when the OS budget shrank, e.g. 21.5 GB at 5K DLAA).
+    const bool tight=vramGuard?usage>0.90*budget:usage>0.95*budget;
     if(tight!=vramGuard){vramGuard=tight;Log("TEXTURE_UPGRADE_R531 vram_guard=%u usage_mib=%.0f budget_mib=%.0f",unsigned(tight),usage/1048576.0,budget/1048576.0);}
     return !tight;
 }
