@@ -41,7 +41,7 @@ inline std::atomic<unsigned int> rrUserPresetCreateConfirmed{0};
 inline std::atomic<unsigned long long> rrUserPresetCreateGeneration{0};
 enum class RRSkinMode : unsigned int { Off=0, Responsivity=1 };
 inline std::atomic<unsigned int> rrUserSkinMode{static_cast<unsigned int>(RRSkinMode::Off)};
-// R542 F10 JESSE BLEND: 0 off, 1 light, 2 strong (R543: median), 3 show mask. While on, the character
+// R545 F10 CHAR DENOISE: 0 off, 1 on (temporal + 2 a-trous), 2 strong (3 a-trous), 3 show mask. While on, the character
 // coverage replay (old skin experiment) runs to provide the mask.
 inline std::atomic<unsigned int> rrUserJesseBlend{1};
 inline void RRUserCaptureFailure(RRWaitReason reason) noexcept {

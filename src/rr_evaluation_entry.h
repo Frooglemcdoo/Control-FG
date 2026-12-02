@@ -78,7 +78,8 @@ static unsigned int RREvaluationEntry(unsigned int branch, ID3D12GraphicsCommand
             ID3D12Resource* character=RRDiffuseCharacterCurrent(in.frame,in.width,in.height);
             if(!character){static std::atomic<unsigned long long> missing{0};const auto n=++missing;
                 if(n<=4||(n%600)==0)Log("RR_JESSE_BLEND_SKIPPED frame=%llu reason=no_character_mask count=%llu",in.frame,n);}
-            if(ID3D12Resource* blended=RRJesseBlendBeforeEvaluation(list,in.color,character,in.width,in.height,in.frame)){
+            float mvX=1.0f,mvY=1.0f;if(ngxGetFloat){float v=0;if(ngxGetFloat(parameters,"MV.Scale.X",&v)==1&&v!=0)mvX=v;if(ngxGetFloat(parameters,"MV.Scale.Y",&v)==1&&v!=0)mvY=v;}
+            if(ID3D12Resource* blended=RRJesseBlendBeforeEvaluation(list,in.color,character,in.depth,in.motion,mvX,mvY,in.reset!=0,in.width,in.height,in.frame)){
                 RRNativeParameterApi{parameters}.Resource("Color",blended);jesseColor=in.color;
             }
         }
