@@ -80,7 +80,7 @@ inline std::atomic<bool> spotMixedReady{false}, spotMixedRays{true};
 // R527: per-light apex-distance threshold variant (0.25 / 1 / 4 / 16 m).
 inline constexpr unsigned kSpotMixedVariants = 4;
 inline constexpr float kSpotMixedMetres[kSpotMixedVariants] = {0.25f, 1.0f, 4.0f, 16.0f};
-inline std::atomic<unsigned> spotMixedVariant{1};
+inline std::atomic<unsigned> spotMixedVariant{0}; // R528: 0.25 m tested best in the Panopticon
 inline std::atomic<bool> spotBandColorsReady{false}, spotHitPositionReady{false}, spotAuthoredClipReady{false};
 inline bool NeedsIsolationProducer(Mode mode) noexcept {
     return mode==Mode::RoomScreenOcclusionOff || UsesDirectSurfaceNormals(mode) || mode==Mode::RoomLocalMapsOff;
