@@ -1182,11 +1182,26 @@ inline bool Set(float ms) noexcept {
         *budget=ms;applied=ms;return true;
     } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
+// R531: VRAM guard. Texture upgrades (the sharpening patch that is installed
+// together with DirectStorage) make the streamer keep higher mips resident, which
+// is what grows VRAM with DirectStorage on. Stop new upgrades above 85% of the OS
+// VRAM budget and resume below 78%.
+inline bool vramGuard=false;
+inline bool VramAllowsUpgrades() noexcept {
+    if(!vramProbeSampleValid.load(std::memory_order_acquire))return true;
+    const double usage=double(vramProbeLocalUsageBytes.load(std::memory_order_acquire));
+    const double budget=double(vramProbeLocalBudgetBytes.load(std::memory_order_acquire));
+    if(budget<=0)return true;
+    const bool tight=vramGuard?usage>0.78*budget:usage>0.85*budget;
+    if(tight!=vramGuard){vramGuard=tight;Log("TEXTURE_UPGRADE_R531 vram_guard=%u usage_mib=%.0f budget_mib=%.0f",unsigned(tight),usage/1048576.0,budget/1048576.0);}
+    return !tight;
+}
 inline void Present() noexcept {
     if(!native_gpu_storage::available.load(std::memory_order_relaxed))return;
     const unsigned sharpening=GetFGTextureSharpening(); // R520 menu: 0 off, 1 while loading, 2 always
+    const bool vramOk=VramAllowsUpgrades();
     if(GetFGTextureStreamingBudgetMs()!=0){ // explicit menu budget: leave the budget alone
-        native_gpu_storage::SetUpgrades(sharpening==2);mode=Mode::Base;applied=0;return;
+        native_gpu_storage::SetUpgrades(sharpening==2&&vramOk);mode=Mode::Base;applied=0;return;
     }
     LARGE_INTEGER q{};QueryPerformanceCounter(&q);const LONGLONG now=q.QuadPart;
     if(!frequency){LARGE_INTEGER f{};QueryPerformanceFrequency(&f);frequency=f.QuadPart;windowStart=reportStart=now;}
@@ -1214,7 +1229,7 @@ inline void Present() noexcept {
     if(next==Mode::Boost&&mode!=Mode::Boost){boostStart=now;++boosts;}
     if(next==Mode::Boost&&now-boostStart>=6*frequency){next=Mode::Base;cooldownUntil=now+3*frequency;}
     // R520: While Loading keeps sharpening on for the whole burst/heavy window.
-    const bool upgrades=sharpening==2||(sharpening==1&&next!=Mode::Base);
+    const bool upgrades=vramOk&&(sharpening==2||(sharpening==1&&next!=Mode::Base));
     Set(next==Mode::Heavy?kHeavyMs:next==Mode::Boost?kBoostMs:kBaseMs);
     native_gpu_storage::SetUpgrades(upgrades);
     mode=next;
