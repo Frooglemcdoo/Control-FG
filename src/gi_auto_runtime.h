@@ -178,6 +178,10 @@ inline void MemoryStats(unsigned long long& retained,unsigned& owners,unsigned l
  }
 }
 inline const bool memoryStatsRegistered=(frame_cost::memoryStats=&MemoryStats,true);
+// R533: under VRAM pressure drop the idle scratch cache (only buffers whose
+// owners CollectReady already proved complete live here).
+inline void ReleaseCaches()noexcept {std::lock_guard<std::mutex> lock(mutex);for(auto& slot:scratchCache)slot.reset();}
+inline const bool releaseCachesRegistered=(frame_cost::releaseCaches=&ReleaseCaches,true);
 inline void Leave(const gi_native_render_scope::Scope& scope,bool)noexcept {
  if(pending.id&&pending.scope==scope.token){
   if(!pending.consumed){

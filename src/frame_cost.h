@@ -32,6 +32,40 @@ inline void (*memoryStats)(unsigned long long& retained, unsigned& owners, unsig
 inline double sums[Count]{};
 inline unsigned seen[Count]{}, buildCounts = 0, samples = 0;
 inline long long qpcFrequency = 0, windowStart = 0;
+// R533: live VRAM sampling from Present. The VRAM probe only samples on RR/AA
+// calls, which stop in menus, so VRAM_R531 showed a frozen value exactly when
+// the R532 slideshow happened. The adapter is opened once; every 30 presents
+// QueryVideoMemoryInfo refreshes the shared probe values (HITCH lines print them).
+inline Microsoft::WRL::ComPtr<IDXGIAdapter3> vramAdapter;
+inline void (*releaseCaches)() noexcept = nullptr; // frees idle mod caches (GI scratch)
+inline bool pressure = false;
+inline unsigned pressureEvents = 0;
+inline void OpenAdapter(ID3D12Device* device) noexcept {
+    using CreateFactory2Fn = HRESULT(WINAPI*)(UINT, REFIID, void**);
+    auto create = reinterpret_cast<CreateFactory2Fn>(realDxgi ? GetProcAddress(realDxgi, "CreateDXGIFactory2") : nullptr);
+    Microsoft::WRL::ComPtr<IDXGIFactory4> factory;
+    if (!create || FAILED(create(0, __uuidof(IDXGIFactory4), reinterpret_cast<void**>(factory.GetAddressOf()))) || !factory) return;
+    factory->EnumAdapterByLuid(device->GetAdapterLuid(), __uuidof(IDXGIAdapter3), reinterpret_cast<void**>(vramAdapter.GetAddressOf()));
+}
+inline void SampleVram() noexcept {
+    if (!vramAdapter) return;
+    DXGI_QUERY_VIDEO_MEMORY_INFO local{};
+    if (FAILED(vramAdapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &local)) || !local.Budget) return;
+    auto peak = vramProbePeakLocalUsageBytes.load(std::memory_order_relaxed);
+    while (peak < local.CurrentUsage && !vramProbePeakLocalUsageBytes.compare_exchange_weak(peak, local.CurrentUsage, std::memory_order_relaxed)) {}
+    vramProbeLocalUsageBytes.store(local.CurrentUsage, std::memory_order_release);
+    vramProbeLocalBudgetBytes.store(local.Budget, std::memory_order_release);
+    vramProbeSampleValid.store(1u, std::memory_order_release);
+    // Above 95% of the OS budget the driver starts evicting (multi-second
+    // frames). Drop the mod's idle caches once per pressure event.
+    const double use = double(local.CurrentUsage) / double(local.Budget);
+    if (!pressure && use > 0.95) {
+        pressure = true; ++pressureEvents;
+        if (releaseCaches) releaseCaches();
+        Log("VRAM_PRESSURE_R533 usage_mib=%llu budget_mib=%llu events=%u released_caches=%u",
+            local.CurrentUsage >> 20, local.Budget >> 20, pressureEvents, unsigned(releaseCaches != nullptr));
+    } else if (pressure && use < 0.88) { pressure = false; Log("VRAM_PRESSURE_R533 cleared usage_mib=%llu budget_mib=%llu", local.CurrentUsage >> 20, local.Budget >> 20); }
+}
 
 inline void Init(ID3D12Device* device) noexcept {
     int expected = 0;
@@ -52,9 +86,10 @@ inline void Init(ID3D12Device* device) noexcept {
         heap.Reset(); readback.Reset(); state = -1; Log("FRAME_COST_R531 ready=0"); return;
     }
     mapped = static_cast<UINT64*>(map);
+    OpenAdapter(device);
     LARGE_INTEGER f{}, q{}; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&q); qpcFrequency = f.QuadPart; windowStart = q.QuadPart;
     state = 1;
-    Log("FRAME_COST_R531 ready=1 interval=%u timestamp_hz=%llu", kInterval, frequency);
+    Log("FRAME_COST_R531 ready=1 interval=%u timestamp_hz=%llu live_vram=%u", kInterval, frequency, unsigned(bool(vramAdapter)));
 }
 // Returns a token (query index + 1) or 0 when this call is not sampled.
 inline unsigned Begin(ID3D12GraphicsCommandList* list, Stage stage) noexcept {
@@ -117,6 +152,7 @@ inline void Report() noexcept {
 }
 inline void Present(unsigned long long present) noexcept {
     if (state.load() != 1) return;
+    if (present % 30 == 0) SampleVram();
     for (auto& region : regions)
         if (region.armed.load() && present >= region.present + kReadDelay) { Harvest(region); region.armed = false; }
     if (present % kInterval == 0) {

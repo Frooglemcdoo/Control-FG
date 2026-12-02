@@ -21,7 +21,9 @@ inline std::atomic<UINT> rayOverride{0};
 // internal resolution and 2 rays above it. R531 costs: GI lighting scales with
 // pixels x rays (2.7 ms at 1440p, 5-8 ms at 4K DLAA, 10-17 ms at 5K DLAA), and
 // RR gets more pixels to work with at high resolution.
-inline std::atomic<bool> autoRays{true};
+// R533: AUTO is off by default (the R532 slideshow after settings changes
+// started with AUTO at 2 rays); it stays selectable in the F10 cycle.
+inline std::atomic<bool> autoRays{false};
 inline constexpr unsigned long long kAutoTwoRayPixels=4500000ull; // above 2560x1440 (3.7 MP), below 5K Balanced (~5 MP)
 inline UINT AutoRays(UINT base)noexcept {
  const auto d=gi_auto_capture::dimensions.load(std::memory_order_relaxed);

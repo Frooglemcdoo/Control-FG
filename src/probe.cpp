@@ -1274,10 +1274,11 @@ inline void Present() noexcept {
             ++hitches;
             if(lines<40){
                 ++lines;
-                Log("HITCH frame_ms=%.1f avg_ms=%.1f gfx_pso=%u gfx_pso_ms=%.1f compute_pso=%u compute_pso_ms=%.1f max_pso_ms=%.1f ds_requests=%llu ds_mb=%.1f mode=%d budget_ms=%.0f upgrades=%u loader_backlog=%u frames_since_gi_reset=%llu",
+                Log("HITCH frame_ms=%.1f avg_ms=%.1f gfx_pso=%u gfx_pso_ms=%.1f compute_pso=%u compute_pso_ms=%.1f max_pso_ms=%.1f ds_requests=%llu ds_mb=%.1f mode=%d budget_ms=%.0f upgrades=%u loader_backlog=%u frames_since_gi_reset=%llu vram_mib=%llu vram_budget_mib=%llu",
                     ms,average,gCount,double(gUs)/1000.0,cCount,double(cUs)/1000.0,double(maxUs)/1000.0,dsReq,double(dsBytes)/1048576.0,
                     int(streaming_adaptive::mode),double(streaming_adaptive::applied),unsigned(native_gpu_storage::upgradePatch.changed),
-                    native_gpu_storage::LoaderBacklog(),lastResetFrame?frame-lastResetFrame:0ull);
+                    native_gpu_storage::LoaderBacklog(),lastResetFrame?frame-lastResetFrame:0ull,
+                    vramProbeLocalUsageBytes.load()>>20,vramProbeLocalBudgetBytes.load()>>20);
             }
         }
         else average=average*0.95+ms*0.05; // hitches do not pull the baseline up

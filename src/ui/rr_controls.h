@@ -79,7 +79,7 @@ inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp)
   if(id==1){std::lock_guard<std::recursive_mutex> lock(fgSettingsMutex);if(control_settings::Write(control_settings::Definition(control_settings::Key::RayReconstruction),!control_rr::RRUserRequested()))FGSettingsMarkSettingsDirty();}
   else if(id==2){if(gi_evaluator::Enabled())gi_evaluator::Toggle();else if(gi_live_toggle::ready.load())gi_live_toggle::Toggle();}
   else if(id==3)control_rr_clamp::requestedMode.store(control_rr_clamp::Next(control_rr_clamp::requestedMode.load()));
-  else if(id==4&&gi_auto_dispatch::LaunchRays()){ // R532: AUTO -> 4 -> 2 -> 1 -> AUTO
+  else if(id==4&&gi_auto_dispatch::LaunchRays()){ // R533: 4 -> 2 -> 1 -> AUTO -> 4
    const bool isAuto=!gi_auto_dispatch::rayOverride.load()&&gi_auto_dispatch::autoRays.load();
    const UINT now=gi_auto_dispatch::rayOverride.load();
    UINT next=0;
