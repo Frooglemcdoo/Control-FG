@@ -161,6 +161,18 @@ inline const gi_frozen_submission::Callbacks callbacks{&Before,&After};
 // its speckles) until restart. A cleanly cancelled pair now just falls back for
 // that frame; only repeated consecutive misses or a failed cancel still halt.
 inline unsigned missedEvaluators=0,recoveredEvaluators=0;
+// R531: VRAM accounting for the VRAM_R531 log line.
+inline void MemoryStats(unsigned long long& retained,unsigned& owners,unsigned long long& scratch)noexcept {
+ retained=0;owners=0;scratch=0;
+ if(!router||!initialized.load())return;
+ router->Access([&](auto& pool){retained=pool.RetainedBytes();owners=pool.RetainedOwners();return 0;});
+ std::lock_guard<std::mutex> lock(mutex);
+ for(const auto& slot:scratchCache)if(slot){
+  if(slot->training)scratch+=slot->training->GetDesc().Width;
+  if(slot->cells)scratch+=slot->cells->GetDesc().Width;
+ }
+}
+inline const bool memoryStatsRegistered=(frame_cost::memoryStats=&MemoryStats,true);
 inline void Leave(const gi_native_render_scope::Scope& scope,bool)noexcept {
  if(pending.id&&pending.scope==scope.token){
   if(!pending.consumed){

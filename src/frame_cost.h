@@ -1,4 +1,5 @@
 #pragma once
+#include "gi_auto_capture_control.h"
 // R531: per-component GPU cost log (FRAME_COST_R531, every 10 s).
 // One frame in 64 is sampled: timestamp pairs are written around RR/DLSS
 // evaluation, spot-shadow ray dispatches, all other ray dispatches
@@ -27,6 +28,7 @@ inline UINT64 frequency = 0;
 inline std::atomic<int> state{0};
 inline std::atomic<unsigned> active{~0u};
 inline std::atomic<unsigned> skippedType{0}, overflow{0};
+inline void (*memoryStats)(unsigned long long& retained, unsigned& owners, unsigned long long& scratch) noexcept = nullptr;
 inline double sums[Count]{};
 inline unsigned seen[Count]{}, buildCounts = 0, samples = 0;
 inline long long qpcFrequency = 0, windowStart = 0;
@@ -104,6 +106,13 @@ inline void Report() noexcept {
     Log("FRAME_COST_R531 window_s=10 samples=%u frame_ms=%.2f%s bvh_builds_per_frame=%.1f skipped_non_direct=%u overflow=%u",
         samples, hitch_check::average, text, samples ? double(buildCounts) / samples : 0.0, skippedType.exchange(0), overflow.exchange(0));
     for (unsigned s = 0; s < Count; ++s) { sums[s] = 0; seen[s] = 0; }
+    // VRAM: OS view (usage/budget, from the VRAM probe) and what the mod itself holds.
+    unsigned long long retained = 0, scratch = 0; unsigned owners = 0;
+    if (memoryStats) memoryStats(retained, owners, scratch);
+    constexpr double MiB = 1024.0 * 1024.0;
+    Log("VRAM_R531 usage_mib=%.0f budget_mib=%.0f peak_mib=%.0f sample_valid=%u mod_gi_owners_mib=%.0f gi_owners=%u mod_gi_scratch_cache_mib=%.0f mod_restir_reservoirs_mib=%.0f",
+        vramProbeLocalUsageBytes.load() / MiB, vramProbeLocalBudgetBytes.load() / MiB, vramProbePeakLocalUsageBytes.load() / MiB, vramProbeSampleValid.load(),
+        retained / MiB, owners, scratch / MiB, gi_auto_capture::restirReservoirBytes.load() / MiB);
     buildCounts = 0; samples = 0;
 }
 inline void Present(unsigned long long present) noexcept {
