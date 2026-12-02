@@ -82,7 +82,7 @@ inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp)
    gi_auto_dispatch::rayOverride.store(next,std::memory_order_relaxed);
    Log("GI_RAYS_PANEL_R529 rays=%u owned_restir=%u",next,unsigned(next!=1u));}
   else if(id==8){const unsigned next=(texture_lod_bias::mode.load()+1)%texture_lod_bias::kModes;texture_lod_bias::mode.store(next);
-   Log("TEX_BIAS_R529 selected=%u floor=%.2f note=reload_checkpoint_to_rebuild_samplers",next,double(texture_lod_bias::kFloors[next]));texture_lod_bias::Report();}
+   Log("TEX_BIAS_R529 selected=%u floor=%.2f",next,double(texture_lod_bias::kFloors[next]));texture_lod_bias::ApplyLive();texture_lod_bias::Report();}
   else if(id==4&&!gi_auto_dispatch::LaunchRays()){std::lock_guard<std::recursive_mutex> lock(fgSettingsMutex);if(control_settings::Write(control_settings::Definition(control_settings::Key::GlobalIlluminationSamples),control_rr::NextGISampleRequest(control_rr::GISampleRequested())))FGSettingsMarkSettingsDirty();}
   else if(id==5)Capture(window);
   else if(id==6)Package(window);

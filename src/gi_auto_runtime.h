@@ -156,8 +156,21 @@ inline UINT64 Before(ID3D12CommandQueue* q,UINT count,ID3D12CommandList*const* l
 inline void After(ID3D12CommandQueue* q,UINT64 token,bool submitted)noexcept{if(initialized.load())router->After(q,token,submitted);}
 inline void Seal(ID3D12CommandList* list,UINT64 generation)noexcept{if(initialized.load())router->Reset(list,generation);}
 inline const gi_frozen_submission::Callbacks callbacks{&Before,&After};
+// R530: a frame whose evaluator never ran (RR/history reset, menu, ray-count
+// switch) used to halt Owned GI for the whole session, leaving native GI (and
+// its speckles) until restart. A cleanly cancelled pair now just falls back for
+// that frame; only repeated consecutive misses or a failed cancel still halt.
+inline unsigned missedEvaluators=0,recoveredEvaluators=0;
 inline void Leave(const gi_native_render_scope::Scope& scope,bool)noexcept {
- if(pending.id&&pending.scope==scope.token){if(!pending.consumed){router->CancelUnattached(pending.id);Stop("missing_matching_evaluator");}pending={};}
+ if(pending.id&&pending.scope==scope.token){
+  if(!pending.consumed){
+   const bool cancelled=router->CancelUnattached(pending.id);
+   ++missedEvaluators;
+   if(!cancelled||missedEvaluators>=4)Stop(cancelled?"missing_matching_evaluator_repeated":"missing_matching_evaluator");
+   else Log("GI_AUTO_R530 recovered=missing_matching_evaluator consecutive=%u total=%u frame=%llu",missedEvaluators,++recoveredEvaluators,static_cast<unsigned long long>(pending.frame));
+  }else missedEvaluators=0;
+  pending={};
+ }
 }
 inline bool Ray(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RAYS_DESC* desc,ID3D12StateObject* state)noexcept {
  if(control_diagnostics::BlocksOwnedGI(gi_scene_capture::Enabled()))return Skip(0,"diagnostics_active");

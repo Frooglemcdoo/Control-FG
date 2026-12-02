@@ -14,6 +14,13 @@ inline std::atomic<unsigned> created{0}, clamped{0}, negative{0};
 inline std::atomic<int> minBiasCenti{1 << 20};
 using CreateSampler = void (STDMETHODCALLTYPE*)(ID3D12Device*, const D3D12_SAMPLER_DESC*, D3D12_CPU_DESCRIPTOR_HANDLE);
 inline CreateSampler original = nullptr;
+// R530: the game creates its few negative-bias samplers once at startup and
+// does not rebuild them on checkpoint load, so remember them and rewrite them
+// in place when the mode changes (applies live).
+struct Remembered { ID3D12Device* device; D3D12_CPU_DESCRIPTOR_HANDLE target; D3D12_SAMPLER_DESC desc; };
+inline Remembered remembered[256]{};
+inline std::atomic<unsigned> rememberedCount{0};
+inline SRWLOCK rememberLock = SRWLOCK_INIT;
 inline const wchar_t* Label() noexcept {
     static constexpr const wchar_t* labels[kModes] = {L"TEX BIAS: NATIVE", L"TEX BIAS: MIN -1.0", L"TEX BIAS: MIN -0.5", L"TEX BIAS: MIN 0"};
     return labels[mode.load(std::memory_order_relaxed) % kModes];
@@ -30,7 +37,17 @@ inline bool Clampable(const D3D12_SAMPLER_DESC& d) noexcept {
 inline void STDMETHODCALLTYPE Hook(ID3D12Device* device, const D3D12_SAMPLER_DESC* desc, D3D12_CPU_DESCRIPTOR_HANDLE target) {
     if (!desc) { original(device, desc, target); return; }
     created.fetch_add(1, std::memory_order_relaxed);
-    if (desc->MipLODBias < 0.0f) { negative.fetch_add(1, std::memory_order_relaxed); NoteBias(desc->MipLODBias); }
+    if (desc->MipLODBias < 0.0f) {
+        negative.fetch_add(1, std::memory_order_relaxed); NoteBias(desc->MipLODBias);
+        if (Clampable(*desc)) {
+            AcquireSRWLockExclusive(&rememberLock);
+            const unsigned n = rememberedCount.load(std::memory_order_relaxed);
+            bool updated = false;
+            for (unsigned i = 0; i < n; ++i) if (remembered[i].target.ptr == target.ptr) { remembered[i] = {device, target, *desc}; updated = true; break; }
+            if (!updated && n < 256) { remembered[n] = {device, target, *desc}; rememberedCount.store(n + 1, std::memory_order_relaxed); }
+            ReleaseSRWLockExclusive(&rememberLock);
+        }
+    }
     const float floor = kFloors[mode.load(std::memory_order_relaxed) % kModes];
     if (Clampable(*desc) && desc->MipLODBias < floor) {
         D3D12_SAMPLER_DESC copy = *desc; copy.MipLODBias = floor;
@@ -47,6 +64,21 @@ inline void Install(ID3D12Device* device) noexcept {
     const bool ok = native_lighting::PatchSlot(&table[22], reinterpret_cast<void*>(original), reinterpret_cast<void*>(&Hook));
     if (!ok) original = nullptr;
     Log("TEX_BIAS_R529 hook=%u", unsigned(ok));
+}
+inline unsigned ApplyLive() noexcept {
+    if (!original) return 0;
+    const float floor = kFloors[mode.load(std::memory_order_relaxed) % kModes];
+    unsigned rewritten = 0;
+    AcquireSRWLockShared(&rememberLock);
+    const unsigned n = rememberedCount.load(std::memory_order_relaxed);
+    for (unsigned i = 0; i < n; ++i) {
+        D3D12_SAMPLER_DESC copy = remembered[i].desc;
+        if (copy.MipLODBias < floor) copy.MipLODBias = floor;
+        original(remembered[i].device, &copy, remembered[i].target); ++rewritten;
+    }
+    ReleaseSRWLockShared(&rememberLock);
+    Log("TEX_BIAS_R530 live_rewrite=%u floor=%.2f", rewritten, double(floor));
+    return rewritten;
 }
 // Static samplers: logged once per distinct negative bias (read-only).
 inline void InspectRoot(const void* bytes, SIZE_T size) noexcept {
