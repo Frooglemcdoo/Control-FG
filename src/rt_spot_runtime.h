@@ -11,7 +11,10 @@ namespace rt_spot_runtime {
 #include "../build/rt_spot_mixed.h"
 #else
 inline constexpr bool kSpotMixedBuilt=false;
-static const unsigned char kSpotMixedShader[1]={0};
+static const unsigned char kSpotMixedShader0[1]={0};
+static const unsigned char kSpotMixedShader1[1]={0};
+static const unsigned char kSpotMixedShader2[1]={0};
+static const unsigned char kSpotMixedShader3[1]={0};
 #endif
 #include "../build/rt_spot_blocker.h"
 #include "../build/rt_spot_hit_position.h"
@@ -110,7 +113,7 @@ struct Pass {
     bool requested = false, raySeen = false, fullRay = false, reset = false, composed = false;
 };
 inline constexpr UINT kRayRecordStride = D3D12_RAYTRACING_SHADER_TABLE_BYTE_ALIGNMENT;
-inline constexpr unsigned kOptionalRayCount = 6; // X/Y/Z, authored clip, optional projection origin, optional mixed.
+inline constexpr unsigned kOptionalRayCount = 9; // X/Y/Z, authored clip, optional projection origin, optional 4 mixed (R527).
 inline constexpr UINT kRayRecordBufferSize = (3 + kOptionalRayCount) * kRayRecordStride;
 inline constexpr UINT RayRecordOffset(Mode mode) noexcept {
     if (mode==Mode::RoomProjectionOrigin || UsesNativeBlendProjection(mode)) return 7*kRayRecordStride;
@@ -122,18 +125,19 @@ inline constexpr UINT RayRecordOffset(Mode mode) noexcept {
 inline constexpr bool RayRecordFits(Mode mode, UINT64 bytes) noexcept {
     return RayRecordOffset(mode)+D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES<=bytes;
 }
-inline constexpr UINT kMixedRayRecordOffset = 8 * kRayRecordStride;
+inline constexpr UINT kMixedRayRecordOffset = 8 * kRayRecordStride; // + variant * stride
 // R525: projection Native Blend modes route to the mixed raygen when it is
 // built, accepted by the driver and chosen in the SPOT RAYS panel button.
 inline bool UsesMixedRays(Mode mode) noexcept {
     return UsesNativeBlendProjection(mode) && spotMixedReady.load(std::memory_order_acquire) && spotMixedRays.load(std::memory_order_relaxed);
 }
-inline UINT ActiveRayRecordOffset(Mode mode) noexcept { return UsesMixedRays(mode) ? kMixedRayRecordOffset : RayRecordOffset(mode); }
+inline unsigned MixedVariant() noexcept { const unsigned v=spotMixedVariant.load(std::memory_order_relaxed); return v<kSpotMixedVariants?v:1; }
+inline UINT ActiveRayRecordOffset(Mode mode) noexcept { return UsesMixedRays(mode) ? kMixedRayRecordOffset + MixedVariant()*kRayRecordStride : RayRecordOffset(mode); }
 inline bool ActiveRayRecordFits(Mode mode, UINT64 bytes) noexcept { return ActiveRayRecordOffset(mode)+D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES<=bytes; }
 inline thread_local Pass* active = nullptr;
 inline thread_local bool previousFull = false;
 inline thread_local Mode previousMode = Mode::Native;
-inline thread_local bool previousMixed = false;
+inline thread_local unsigned previousMixed = 0;
 // Requested mode alone is insufficient: fallback passes must retain RR's policy.
 inline bool NeedsNativeShadowFiltering() noexcept {
     return active && active->fullRay;
@@ -444,7 +448,7 @@ inline ID3D12PipelineState* SelectCompute(ID3D12PipelineState* native) noexcept 
 inline HRESULT CreateAugmentedInternal(ID3D12Device5* device, const D3D12_STATE_OBJECT_DESC* desc, REFIID iid, void** out, bool blocker, bool position=true, bool projection=true, bool mixed=kSpotMixedBuilt) {
     projection=projection&&position;
     mixed=mixed&&projection&&kSpotMixedBuilt;
-    const unsigned optionalCount=position?(projection?(mixed?kOptionalRayCount:kOptionalRayCount-1):kOptionalRayCount-2):0;
+    const unsigned optionalCount=position?(projection?(mixed?kOptionalRayCount:kOptionalRayCount-kSpotMixedVariants):kOptionalRayCount-kSpotMixedVariants-1):0;
     using Microsoft::WRL::ComPtr;
     auto original = rt_shadow_capture::originalState;
     if (!desc || desc->Type != D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE || !filesReady)
@@ -466,7 +470,7 @@ inline HRESULT CreateAugmentedInternal(ID3D12Device5* device, const D3D12_STATE_
     try {
         std::vector<D3D12_STATE_SUBOBJECT> objects(desc->pSubobjects,desc->pSubobjects+desc->NumSubobjects);
         objects.reserve(desc->NumSubobjects+3+kOptionalRayCount);
-        constexpr LPCWSTR optionalRayNames[]={L"controlHitXRayGeneration",L"controlHitYRayGeneration",L"controlHitZRayGeneration",L"controlAuthoredClipRayGeneration",L"controlProjectionRayGeneration",L"controlMixedRayGeneration"};
+        constexpr LPCWSTR optionalRayNames[]={L"controlHitXRayGeneration",L"controlHitYRayGeneration",L"controlHitZRayGeneration",L"controlAuthoredClipRayGeneration",L"controlProjectionRayGeneration",L"controlMixedRayGeneration0",L"controlMixedRayGeneration1",L"controlMixedRayGeneration2",L"controlMixedRayGeneration3"};
         std::vector<D3D12_SUBOBJECT_TO_EXPORTS_ASSOCIATION> associations(desc->NumSubobjects);
         std::vector<std::vector<LPCWSTR>> names(desc->NumSubobjects);
         for (UINT i=0;i<desc->NumSubobjects;++i) if (objects[i].Type == D3D12_STATE_SUBOBJECT_TYPE_SUBOBJECT_TO_EXPORTS_ASSOCIATION) {
@@ -498,7 +502,7 @@ inline HRESULT CreateAugmentedInternal(ID3D12Device5* device, const D3D12_STATE_
         D3D12_EXPORT_DESC blockerExport{L"controlBlockerSpotRayGeneration",L"spotRayGeneration",D3D12_EXPORT_FLAG_NONE};
         D3D12_DXIL_LIBRARY_DESC blockerLibrary{{kSpotBlockerShader,sizeof(kSpotBlockerShader)},1,&blockerExport};
         if (blocker) objects.push_back({D3D12_STATE_SUBOBJECT_TYPE_DXIL_LIBRARY,&blockerLibrary});
-        const D3D12_SHADER_BYTECODE optionalRayBytes[]={{kSpotHitXShader,sizeof(kSpotHitXShader)},{kSpotHitYShader,sizeof(kSpotHitYShader)},{kSpotHitZShader,sizeof(kSpotHitZShader)},{kSpotAuthoredClipShader,sizeof(kSpotAuthoredClipShader)},{kSpotProjectionShader,sizeof(kSpotProjectionShader)},{kSpotMixedShader,sizeof(kSpotMixedShader)}};
+        const D3D12_SHADER_BYTECODE optionalRayBytes[]={{kSpotHitXShader,sizeof(kSpotHitXShader)},{kSpotHitYShader,sizeof(kSpotHitYShader)},{kSpotHitZShader,sizeof(kSpotHitZShader)},{kSpotAuthoredClipShader,sizeof(kSpotAuthoredClipShader)},{kSpotProjectionShader,sizeof(kSpotProjectionShader)},{kSpotMixedShader0,sizeof(kSpotMixedShader0)},{kSpotMixedShader1,sizeof(kSpotMixedShader1)},{kSpotMixedShader2,sizeof(kSpotMixedShader2)},{kSpotMixedShader3,sizeof(kSpotMixedShader3)}};
         static_assert(sizeof(optionalRayNames)/sizeof(*optionalRayNames)==kOptionalRayCount);
         static_assert(sizeof(optionalRayBytes)/sizeof(*optionalRayBytes)==kOptionalRayCount);
         D3D12_EXPORT_DESC optionalRayExports[kOptionalRayCount]{};
@@ -567,7 +571,7 @@ inline HRESULT CreateAugmentedInternal(ID3D12Device5* device, const D3D12_STATE_
         }
         spotProjectionReady.store(SUCCEEDED(prepared)&&optionalRaysAvailable&&projection,std::memory_order_release);
         spotMixedReady.store(SUCCEEDED(prepared)&&optionalRaysAvailable&&mixed,std::memory_order_release);
-        Trace("rt_spot_mixed ready=%u built=%u record_offset=%u rule=emitter_first_projection_light_half_or_past_apex",unsigned(SUCCEEDED(prepared)&&optionalRaysAvailable&&mixed),unsigned(kSpotMixedBuilt),kMixedRayRecordOffset);
+        Trace("rt_spot_mixed ready=%u built=%u record_offset=%u rule=per_light_apex_distance variants=%u",unsigned(SUCCEEDED(prepared)&&optionalRaysAvailable&&mixed),unsigned(kSpotMixedBuilt),kMixedRayRecordOffset,kSpotMixedVariants);
         spotAuthoredClipReady.store(SUCCEEDED(prepared)&&optionalRaysAvailable,std::memory_order_release);
         Trace("rt_spot_authored_clip ready=%u record_offset=384 per_light_plane=1 receiver_origin_preserved=1 extra_rays=0",unsigned(SUCCEEDED(prepared)&&optionalRaysAvailable));
         spotHitPositionReady.store(SUCCEEDED(prepared)&&optionalRaysAvailable,std::memory_order_release);
@@ -607,7 +611,7 @@ inline bool Dispatch(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RAYS_
     active->raySeen=true;
     active->fullRay=active->requested && desc->Depth==1 && desc->RayGenerationShaderRecord.SizeInBytes==32 &&
         ActiveRayRecordFits(active->mode,record->GetDesc().Width);
-    const bool mixedNow=UsesMixedRays(active->mode);
+    const unsigned mixedNow=UsesMixedRays(active->mode)?1+MixedVariant():0;
     active->reset=previousFull!=active->fullRay || previousMode!=active->mode || previousMixed!=mixedNow;
     previousMixed=mixedNow;
     if (active->fullRay) {

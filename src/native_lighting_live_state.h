@@ -77,6 +77,10 @@ inline std::atomic<bool> spotProjectionReady{false};
 // R525: mixed spot rays (emitter first, projection fallback past the cone apex).
 // spotMixedRays is the SPOT RAYS panel choice; it only routes when the shader is ready.
 inline std::atomic<bool> spotMixedReady{false}, spotMixedRays{true};
+// R527: per-light apex-distance threshold variant (0.25 / 1 / 4 / 16 m).
+inline constexpr unsigned kSpotMixedVariants = 4;
+inline constexpr float kSpotMixedMetres[kSpotMixedVariants] = {0.25f, 1.0f, 4.0f, 16.0f};
+inline std::atomic<unsigned> spotMixedVariant{1};
 inline std::atomic<bool> spotBandColorsReady{false}, spotHitPositionReady{false}, spotAuthoredClipReady{false};
 inline bool NeedsIsolationProducer(Mode mode) noexcept {
     return mode==Mode::RoomScreenOcclusionOff || UsesDirectSurfaceNormals(mode) || mode==Mode::RoomLocalMapsOff;

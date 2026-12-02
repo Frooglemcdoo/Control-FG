@@ -865,7 +865,7 @@ int main() try {
         if (!UsesUnshadowedSpotSelection(Mode::RtSpotBaseline) || !UsesUnshadowedSpotSelection(Mode::RtSpot))
             throw std::runtime_error("R94 comparison must preserve the same selector");
         if (rt::RayRecordOffset(Mode::RtSpotBaseline) != 64 || rt::RayRecordOffset(Mode::RtSpot) != 0 ||
-            rt::RayRecordOffset(Mode::RtSpotGi2) != 0 || rt::RayRecordOffset(Mode::RtSpotGiMenu) != 0 || rt::RayRecordOffset(Mode::RtSpotViewAngle) != 0 || rt::RayRecordOffset(Mode::RtSpotSpecularFiltered) != 0 || rt::RayRecordOffset(Mode::RtSpotWorldAlbedo) != 0 || rt::RayRecordOffset(Mode::RtSpotGiFiltered) != 0 || rt::RayRecordOffset(Mode::RtSpotDiffuseFiltered) != 0 || rt::RayRecordOffset(Mode::RtSpotRaw) != 0 || rt::kRayRecordBufferSize != 576 || rt::RayRecordOffset(Mode::RoomBlocker)!=128)
+            rt::RayRecordOffset(Mode::RtSpotGi2) != 0 || rt::RayRecordOffset(Mode::RtSpotGiMenu) != 0 || rt::RayRecordOffset(Mode::RtSpotViewAngle) != 0 || rt::RayRecordOffset(Mode::RtSpotSpecularFiltered) != 0 || rt::RayRecordOffset(Mode::RtSpotWorldAlbedo) != 0 || rt::RayRecordOffset(Mode::RtSpotGiFiltered) != 0 || rt::RayRecordOffset(Mode::RtSpotDiffuseFiltered) != 0 || rt::RayRecordOffset(Mode::RtSpotRaw) != 0 || rt::kRayRecordBufferSize != 768 || rt::RayRecordOffset(Mode::RoomBlocker)!=128)
             throw std::runtime_error("Live ray record selection or alignment mismatch");
         if(rt::RayRecordOffset(Mode::RoomProjectionOrigin)!=448 || rt::RayRecordFits(Mode::RoomProjectionOrigin,448) || !rt::RayRecordFits(Mode::RoomProjectionOrigin,512))throw std::runtime_error("Projection record bounds");
         for(auto mode:{Mode::RoomNativeBlendProjection,Mode::RoomNativeBlendProjectionLegacy})
