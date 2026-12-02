@@ -24,7 +24,7 @@ jobs:
           Write-Host "DXC: $dxc"
           python tools/rt_spot_mixed.py --dxc $dxc --assembler build/assemble-validated-dxil.exe
           if($LASTEXITCODE -ne 0){
-            if(Test-Path build/rt-spot-mixed.ll){ Select-String -Path build/rt-spot-mixed.ll -Pattern 'SpotMix' -Context 0,0 | Select-Object -First 80 | ForEach-Object { $_.Line } }
+            if(Test-Path build/rt-spot-mixed-1.ll){ Select-String -Path build/rt-spot-mixed-1.ll -Pattern 'SpotMix' -Context 0,0 | Select-Object -First 80 | ForEach-Object { $_.Line } }
             throw 'mixed generation failed'
           }
-          Select-String -Path build/rt-spot-mixed.ll -Pattern 'SpotMix|loopexit32' | Select-Object -First 90 | ForEach-Object { $_.Line }
+          Select-String -Path build/rt-spot-mixed-1.ll -Pattern 'SpotMix|loopexit32' | Select-Object -First 60 | ForEach-Object { $_.Line }

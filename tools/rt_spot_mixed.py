@@ -1,22 +1,21 @@
-"""R525: mixed spotlight rays (emitter first, cone-apex projection fallback).
+"""R527: per-light spotlight ray choice (SPOT: MIX).
 
 Starts from the hash-locked projection shader with its accepted centered-ray
-reuse (one spot trace). Adds one emitter-targeted trace in front of it:
-
-* emitter unblocked            -> lit (emitter accuracy)
-* emitter blocked nearer than
-  the receiver->apex distance  -> real shadow (emitter blocker)
-* emitter blocked only beyond
-  the apex distance            -> enclosure around a hidden light: the original
-                                  projection trace decides (second ray only here)
-
-The projection ray, clipping, sample aggregation, handlers and point ray are
-unchanged. Only the four occlusion compares switch to the chosen segment max.
+reuse (one spot trace). Per light, the distance between the projection cone
+apex and the emitter decides the ray: a light whose apex sits far from its
+emitter (window / hidden lights, e.g. the Panopticon blinds) traces the
+original projection ray; every other light traces toward its emitter.
+One trace per pixel, and the choice is constant across a light, so there
+are no per-pixel seams. Four apex-distance thresholds are built so the
+right one can be picked in game. (R525/R526 mixed the two rays per pixel,
+which cannot work where the emitter is not where the visible light enters.)
 """
 import argparse, base64, hashlib, json, re, subprocess
 from pathlib import Path
 from rt_spot_centered_reuse import reuse_centered_rays, TRACE
 
+# Apex-to-emitter distance thresholds (world units, metres in Northlight) and their squares.
+VARIANTS = ((0.25, '6.250000e-02'), (1.0, '1.000000e+00'), (4.0, '1.600000e+01'), (16.0, '2.560000e+02'))
 EXIT_LABEL = '%"\\01?internal.makeOrthonormalBasis@@YAXV?$vector@M$02@@AIAV1@1@Z.exit"'
 
 
@@ -35,8 +34,10 @@ def definition(source, name):
     return m.group(0).split(';')[0].rstrip()
 
 
-def mix(source, full_source):
+def mix(source, full_source, threshold2):
     centers = emitter_center_names(full_source)
+    for axis in 'xyz':
+        assert f'  %Projection{axis} = ' in source, 'projection apex missing'
     # The projection shader was derived from the emitter shader; the emitter
     # position values must still be defined identically.
     for name in centers:
@@ -80,17 +81,19 @@ def mix(source, full_source):
         emit_ray = emit_ray.replace(f'%SpotSegment0{axis}Direction', f'%SpotMixEmit{axis}Direction')
     emit_ray = emit_ray.replace('%SpotSegment0Max', '%SpotMixEmitMax')
     assert emit_ray != ray and '%SpotSegment0' not in emit_ray
-    replacement = handle + '\n'.join(emit) + '\n' + \
-        '  store float %SpotMixEmitMax, float* %249, align 8\n' + emit_ray + \
-        '  %SpotMixEmitHit = load float, float* %249, align 8\n' + \
-        '  %SpotMixEmitBlocked = fcmp fast olt float %SpotMixEmitHit, %SpotMixEmitMax\n' + \
-        '  %SpotMixNearBlocker = fcmp fast olt float %SpotMixEmitHit, %SpotSegment0Max\n' + \
-        '  %SpotMixFarBlocker = xor i1 %SpotMixNearBlocker, true\n' + \
-        '  %SpotMixNeedProjection = and i1 %SpotMixEmitBlocked, %SpotMixFarBlocker\n' + \
-        '  br i1 %SpotMixNeedProjection, label %SpotMixProjection, label %SpotMixJoin\n\n' + \
+    apex = []
+    for axis, center in zip('xyz', centers):
+        apex += [f'  %SpotMixApex{axis} = fsub fast float %Projection{axis}, {center}',
+                 f'  %SpotMixApex{axis}Squared = fmul fast float %SpotMixApex{axis}, %SpotMixApex{axis}']
+    apex += ['  %SpotMixApexXY = fadd fast float %SpotMixApexxSquared, %SpotMixApexySquared',
+             '  %SpotMixApexDistance2 = fadd fast float %SpotMixApexXY, %SpotMixApexzSquared',
+             f'  %SpotMixApexFar = fcmp fast ogt float %SpotMixApexDistance2, {threshold2}']
+    replacement = handle + '\n'.join(emit + apex) + '\n' + \
+        '  br i1 %SpotMixApexFar, label %SpotMixProjection, label %SpotMixEmitter\n\n' + \
+        'SpotMixEmitter:\n  store float %SpotMixEmitMax, float* %249, align 8\n' + emit_ray + '  br label %SpotMixJoin\n\n' + \
         'SpotMixProjection:\n' + store + ray + '  br label %SpotMixJoin\n\n' + \
         'SpotMixJoin:\n' + load + \
-        '  %SpotMixFinalMax = select i1 %SpotMixNeedProjection, float %SpotSegment0Max, float %SpotMixEmitMax\n'
+        '  %SpotMixFinalMax = select i1 %SpotMixApexFar, float %SpotSegment0Max, float %SpotMixEmitMax\n'
     source = source.replace(block, replacement)
     # Radii are zero (asserted by the reuse transform), so every sample reads
     # the one payload; compare each against the max of the ray that wrote it.
@@ -128,15 +131,20 @@ def main():
     full_source = subprocess.check_output([a.dxc, '-dumpbin', str(full)], text=True)
     reused, edits = reuse_centered_rays(source)
     assert len(edits) == 3
-    patched = mix(reused, full_source)
-    ir = build / 'rt-spot-mixed.ll'; ir.write_text(patched)
-    output = build / 'rt_spot_mixed.dxil'
-    subprocess.run([a.assembler, str(ir), str(output), str(Path(a.dxc).parent / 'dxcompiler.dll')], check=True)
-    result = output.read_bytes(); assert result[:4] == b'DXBC' and any(result[4:20])
-    check = subprocess.check_output([a.dxc, '-dumpbin', str(output)], text=True)
-    assert sum(l.startswith(TRACE) for l in check.splitlines()) == 3
-    (build / 'rt_spot_mixed.h').write_text('#pragma once\ninline constexpr bool kSpotMixedBuilt=true;\nstatic const unsigned char kSpotMixedShader[]={\n' + ','.join(f'0x{x:02x}' for x in result) + '\n};\n')
-    report = dict(source_sha256=manifest['sha256'], sha256=hashlib.sha256(result).hexdigest(), emitter_traces=1, projection_traces_conditional=1, point_traces=1, shader_validated=True, rule='emitter_first_projection_when_blocked_beyond_apex')
+    header = ['#pragma once', 'inline constexpr bool kSpotMixedBuilt=true;']
+    variants = []
+    for index, (metres, squared) in enumerate(VARIANTS):
+        patched = mix(reused, full_source, squared)
+        ir = build / f'rt-spot-mixed-{index}.ll'; ir.write_text(patched)
+        output = build / f'rt_spot_mixed_{index}.dxil'
+        subprocess.run([a.assembler, str(ir), str(output), str(Path(a.dxc).parent / 'dxcompiler.dll')], check=True)
+        result = output.read_bytes(); assert result[:4] == b'DXBC' and any(result[4:20])
+        check = subprocess.check_output([a.dxc, '-dumpbin', str(output)], text=True)
+        assert sum(l.startswith(TRACE) for l in check.splitlines()) == 3
+        header.append(f'static const unsigned char kSpotMixedShader{index}[]={{\n' + ','.join(f'0x{x:02x}' for x in result) + '\n};')
+        variants.append(dict(apex_distance_m=metres, sha256=hashlib.sha256(result).hexdigest()))
+    (build / 'rt_spot_mixed.h').write_text('\n'.join(header) + '\n')
+    report = dict(source_sha256=manifest['sha256'], variants=variants, traces_per_pixel=1, shader_validated=True, rule='per_light_projection_when_apex_far_from_emitter')
     (build / 'rt-spot-mixed-validation.json').write_text(json.dumps(report, indent=2) + '\n'); print(json.dumps(report))
 
 
