@@ -76,6 +76,8 @@ static unsigned int RREvaluationEntry(unsigned int branch, ID3D12GraphicsCommand
         // R542 JESSE BLEND: character-only speckle cap on RR's colour input.
         if(guides&&control_rr::rrUserJesseBlend.load(std::memory_order_relaxed)){
             ID3D12Resource* character=RRDiffuseCharacterCurrent(in.frame,in.width,in.height);
+            if(!character){static std::atomic<unsigned long long> missing{0};const auto n=++missing;
+                if(n<=4||(n%600)==0)Log("RR_JESSE_BLEND_SKIPPED frame=%llu reason=no_character_mask count=%llu",in.frame,n);}
             if(ID3D12Resource* blended=RRJesseBlendBeforeEvaluation(list,in.color,character,in.width,in.height,in.frame)){
                 RRNativeParameterApi{parameters}.Resource("Color",blended);jesseColor=in.color;
             }
