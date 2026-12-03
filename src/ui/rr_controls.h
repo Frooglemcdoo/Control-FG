@@ -34,6 +34,7 @@ inline void Refresh(HWND panel) noexcept {
   SetWindowTextW(GetDlgItem(panel,13),fixes[gi_auto_capture::nativeFix.load()%gi_auto_capture::kNativeFixes]);}
  {static const wchar_t* const modes[]={L"CHAR GI: FULL",L"CHAR GI: SMOOTH",L"CHAR GI: OFF"};
   SetWindowTextW(GetDlgItem(panel,14),modes[char_gi::mode.load()%3u]);}
+ SetWindowTextW(GetDlgItem(panel,15),control_rr::rrUserHairMask.load()?L"HAIR RR MASK: ON":L"HAIR RR MASK: OFF");
  SetWindowTextW(GetDlgItem(panel,12),gi_auto_capture::history.load()?L"GI HISTORY: ON":L"GI HISTORY: OFF");
  SetWindowTextW(GetDlgItem(panel,10),gi_auto_capture::halfRes.load()?L"GI RES: HALF (1/4 RAYS)":L"GI RES: FULL");
  SetWindowTextW(GetDlgItem(panel,5),control_rr_capture_ui::Busy()?L"CAPTURE: RECORDING":L"CAPTURE MOTION");
@@ -74,9 +75,9 @@ inline void Capture(HWND panel) noexcept {
 inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp) noexcept {
  if(message==WM_CREATE){
   CreateWindowW(L"STATIC",L"CONTROLTOH R495 - CAPTURE FIX 1",WS_CHILD|WS_VISIBLE,12,10,396,22,window,nullptr,selfModule,nullptr);
-  for(int i=1;i<=14;++i){auto b=CreateWindowW(L"BUTTON",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,12+((i-1)%2)*200,40+((i-1)/2)*42,192,34,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(i)),selfModule,nullptr);SendMessageW(b,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);}
-  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,340,396,24,window,reinterpret_cast<HMENU>(19),selfModule,nullptr);
-  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,368,396,36,window,reinterpret_cast<HMENU>(20),selfModule,nullptr);
+  for(int i=1;i<=15;++i){auto b=CreateWindowW(L"BUTTON",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,12+((i-1)%2)*200,40+((i-1)/2)*42,192,34,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(i)),selfModule,nullptr);SendMessageW(b,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);}
+  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,382,396,24,window,reinterpret_cast<HMENU>(19),selfModule,nullptr);
+  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,410,396,36,window,reinterpret_cast<HMENU>(20),selfModule,nullptr);
   Refresh(window);return 0;
  }
  if(message==WM_MOUSEACTIVATE)return MA_NOACTIVATE;
@@ -95,6 +96,7 @@ inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp)
    gi_auto_dispatch::autoRays.store(next==0u);
    gi_auto_dispatch::rayOverride.store(next,std::memory_order_relaxed);
    Log("GI_RAYS_PANEL_R532 mode=%s rays=%u",next?"fixed":"auto",gi_auto_dispatch::LaunchRays());}
+  else if(id==15){const unsigned next=control_rr::rrUserHairMask.load()?0u:1u;control_rr::rrUserHairMask.store(next);Log("HAIR_RR_MASK_R547 enabled=%u",next);}
   else if(id==14){const unsigned next=(char_gi::mode.load()+1u)%3u;char_gi::mode.store(next);Log("CHAR_GI_MODE_R546 mode=%u label=%s",next,next==0?"full":next==1?"smooth":"off");}
   else if(id==13){const unsigned next=(gi_auto_capture::nativeFix.load()+1u)%gi_auto_capture::kNativeFixes;gi_auto_capture::nativeFix.store(next);Log("GI_NATIVE_FIX_R541 mode=%u",next);}
   else if(id==12){const bool next=!gi_auto_capture::history.load();gi_auto_capture::history.store(next);Log("GI_HISTORY_R540 enabled=%u",unsigned(next));}
@@ -146,7 +148,7 @@ inline DWORD WINAPI ThreadProc(LPVOID) noexcept {
   if(now>=nextFind){auto found=FindFGGameWindow();nextFind=now+1000;
    if(found!=game){if(panel){Close(panel);DestroyWindow(panel);panel=nullptr;}game=found;}
   }
-  if(game&&!panel)panel=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,ClassName,L"ControlTOH rendering controls",WS_POPUP|WS_CLIPCHILDREN,0,0,416,416,game,nullptr,selfModule,nullptr);
+  if(game&&!panel)panel=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,ClassName,L"ControlTOH rendering controls",WS_POPUP|WS_CLIPCHILDREN,0,0,416,460,game,nullptr,selfModule,nullptr);
   const bool foreground=panel&&lighting_panel::Foreground(game,panel,GetForegroundWindow());
   if(foreground&&!registered)registered=RegisterHotKey(nullptr,hotkey,MOD_NOREPEAT,VK_F10)!=FALSE;
   if(!foreground&&registered){UnregisterHotKey(nullptr,hotkey);registered=false;}
@@ -182,7 +184,7 @@ inline DWORD WINAPI ThreadProc(LPVOID) noexcept {
   render_fps::Tick(game,now);
   if(!panel)continue;
   if(!foreground){Close(panel);continue;}
-  if(open){Refresh(panel);RECT r{};GetClientRect(game,&r);POINT p{r.right>432?r.right-432:0,16};ClientToScreen(game,&p);RECT previous{};GetWindowRect(panel,&previous);const bool visible=IsWindowVisible(panel)!=FALSE;if(!visible||previous.left!=p.x||previous.top!=p.y)SetWindowPos(panel,HWND_TOP,p.x,p.y,416,416,SWP_NOACTIVATE|SWP_SHOWWINDOW|(visible?SWP_NOZORDER:0));if(GetForegroundWindow()==game||GetForegroundWindow()==panel)ClipCursor(nullptr);}
+  if(open){Refresh(panel);RECT r{};GetClientRect(game,&r);POINT p{r.right>432?r.right-432:0,16};ClientToScreen(game,&p);RECT previous{};GetWindowRect(panel,&previous);const bool visible=IsWindowVisible(panel)!=FALSE;if(!visible||previous.left!=p.x||previous.top!=p.y)SetWindowPos(panel,HWND_TOP,p.x,p.y,416,460,SWP_NOACTIVATE|SWP_SHOWWINDOW|(visible?SWP_NOZORDER:0));if(GetForegroundWindow()==game||GetForegroundWindow()==panel)ClipCursor(nullptr);}
  }
  gi_auto_box::Close();if(registered)UnregisterHotKey(nullptr,hotkey);KillTimer(nullptr,timer);if(panel){Close(panel);DestroyWindow(panel);}started=false;return 0;
 }

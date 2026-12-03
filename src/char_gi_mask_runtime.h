@@ -85,3 +85,23 @@ static void CharGIMaskBeforeEvaluation(ID3D12GraphicsCommandList* list,ID3D12Res
   Log("CHAR_GI_MASK_FAILED frame=%llu exception=0x%08lX rr_continues=1",frame,GetExceptionCode());
  }
 }
+
+// R547: why there was no character coverage this frame (rate-limited log).
+static void CharGIMaskWhyMissing(unsigned long long frame,UINT width,UINT height,bool guides) noexcept {
+ static std::atomic<unsigned long long> count{0};const auto n=++count;
+ if(n>8&&n%600!=0)return;
+ const char* reason="unknown";auto* c=rrDiffuse;const auto stage=rrDiffuseStage.load(std::memory_order_acquire);
+ unsigned expected=0,replayed=0;unsigned long long cframe=0;UINT cw=0,ch=0;
+ if(c){expected=c->characterBatches.load(std::memory_order_relaxed);replayed=c->characterMaskBatches.load(std::memory_order_relaxed);cframe=c->frame;cw=c->width;ch=c->height;}
+ if(!control_rr::RRUserSkinResponsivity())reason="mask_disabled";
+ else if(stage!=RRDiffuseStage::Joined)reason="replay_not_joined";
+ else if(!c)reason="no_replay";
+ else if(cframe!=frame)reason="frame_mismatch";
+ else if(cw!=width||ch!=height)reason="size_mismatch";
+ else if(!c->characterTarget.resource)reason="no_target";
+ else if(!expected)reason="no_character_batches";
+ else if(replayed!=expected)reason="replay_incomplete";
+ else reason="target_state";
+ Log("CHAR_GI_MASK_MISSING frame=%llu count=%llu reason=%s stage=%u replay_frame=%llu expected=%u replayed=%u replay_size=%ux%u rr_size=%ux%u guides=%u",
+  frame,n,reason,unsigned(stage),cframe,expected,replayed,cw,ch,width,height,unsigned(guides));
+}

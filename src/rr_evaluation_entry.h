@@ -84,10 +84,16 @@ static unsigned int RREvaluationEntry(unsigned int branch, ID3D12GraphicsCommand
             }
         }
         // R546 CHAR GI: publish this frame's character mask for next frame's GI.
-        if(guides&&char_gi::mode.load(std::memory_order_relaxed))
-            CharGIMaskBeforeEvaluation(list,RRDiffuseCharacterCurrent(in.frame,in.width,in.height),in.width,in.height,in.frame);
+        // R547: no longer gated on the RR guides (R546 stopped after 4 frames).
+        if(char_gi::mode.load(std::memory_order_relaxed)){
+            ID3D12Resource* character=RRDiffuseCharacterCurrent(in.frame,in.width,in.height);
+            if(!character)CharGIMaskWhyMissing(in.frame,in.width,in.height,guides);
+            CharGIMaskBeforeEvaluation(list,character,in.width,in.height,in.frame);
+        }
         // Responsivity is supported only by F. Always clear it on other presets.
         if(activePreset!=control_rr::RRPresetF)bindings.responsivity=nullptr;
+        // R547 F10 HAIR RR MASK: OFF unbinds the hair responsivity mask from RR.
+        if(!control_rr::rrUserHairMask.load(std::memory_order_relaxed))bindings.responsivity=nullptr;
         if(guides&&(call<=4||(call%240)==0))Log("RR_HAIR_RESPONSIVITY frame=%llu mask=%p preset=%u source=same_frame_slot range=minus075_to_zero skin_mask=zero",in.frame,bindings.responsivity,activePreset);
         const bool lighting=RRNativeLightingReady(in.frame);
         const bool beginEvaluation=rrNativeFrame.BeginEvaluation(in.frame,guides,lighting);
