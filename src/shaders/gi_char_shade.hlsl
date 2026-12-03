@@ -50,6 +50,7 @@ void main(uint3 group:SV_GroupID,uint3 local:SV_GroupThreadID,uint3 id:SV_Dispat
  [loop]for(uint r=0;r<count;++r){
   const uint4 a=charStore.Load4(hits+r*32u),b=charStore.Load4(hits+r*32u+16u);
   GISecondaryInput hit;hit.material=b.y>>16;hit.positionUV=a;
+  if(hit.material==0xfffeu)continue; // R553: rejected receiver, not a ray result
   hit.normalUV=uint4(asuint(f16tof32(b.x&0xffffu)),asuint(f16tof32(b.x>>16)),asuint(f16tof32(b.y&0xffffu)),b.z);
   GIEvaluateSecondary(receiver,hit);
   const float3 rgb=throughput*asfloat(receiver.r15.xyz);

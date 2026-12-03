@@ -222,7 +222,7 @@ inline void CharOverlay(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RA
   D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;b.UAV.pResource=nullptr;
   native_lighting::gi_compute_hooks::Mute mute;
   bool ok=true;
-  {const UINT reset[5]={0u,0u,k,w,h};ok=bundle->charCopy.RecordOverlay(list,bindings,1,1,store,store,reset,true);}
+  {const UINT reset[5]={0u,0u,k,w,h};ok=bundle->charCopy.RecordOverlay(list,bindings,1,1,store,mask,reset,true);}
   list->ResourceBarrier(1,&b);
   for(UINT p=0;ok&&p<k;++p){
    unsigned char record[96]{};
@@ -235,7 +235,7 @@ inline void CharOverlay(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RA
    dispatch(list,&pass);
    list->ResourceBarrier(1,&b);
    const UINT constants[5]={1u|(capacity<<4),p,k,w,h};
-   ok=bundle->charCopy.RecordOverlay(list,bindings,(w+7)/8,(h+15)/16,store,store,constants,true);
+   ok=bundle->charCopy.RecordOverlay(list,bindings,(w+7)/8,(h+15)/16,store,mask,constants,true);
    list->ResourceBarrier(1,&b);
   }
   bindings.Restore(list);

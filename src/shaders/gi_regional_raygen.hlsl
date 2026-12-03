@@ -114,9 +114,9 @@ void charGIRaygen() {
  const uint4 hdr=charMask.Load4(0);const uint nearBase=charMask.Load(28);
  bool near=hdr.y==gw&&hdr.z==gh&&hdr.w==(gw+31u)/32u&&nearBase!=0u;
  if(near)near=((charMask.Load((nearBase+pixel.y*hdr.w+pixel.x/32u)*4u)>>(pixel.x&31u))&1u)!=0u;
- // Off-character pixels are marked on the first pass so the copy pass can tell
- // them apart; the game's own ray overwrites the mark right after.
- if(!near){if(pass==0u)materials[uint3(pixel,0)]=0xfffau;return;}
+ // R553: off-character pixels are never written (the game's buffers stay exactly
+ // as the game leaves them); the copy pass reads the same near plane.
+ if(!near)return;
  GIFrozenReceiver receiver=GIFrozenDecodeReceiver(pixel,gbuffer.Load(int3(pixel,0)),
   linearDepth.Load(int3(pixel,0)).x,clipDepth.Load(int3(pixel,0)).x,system);
  if(!receiver.valid){materials[uint3(pixel,0)]=65534;return;}
