@@ -11,20 +11,26 @@ Texture2D<float4> g_tLinearDepth : register(t2, space0);
 Texture2D<float4> g_tClipDepth : register(t3, space0);
 cbuffer sys_constants : register(b0) { uint4 giCB0[71]; };
 RWTexture2D<float4> g_rwtDiffuseGIColorTarget : register(u0, space0);
-RWStructuredBuffer<uint2> giHistory : register(u1, space19);
-#include "gi_frozen_receiver.hlsl"
-#ifdef GI_PRECLEAN
-// R555 GI PRE-CLEAN: mode 1 = every pixel, mode 2 = characters only (mask near
-// plane: Jesse/NPCs from last frame's RR coverage, dilated 3 px).
-cbuffer Preclean : register(b0, space19) { uint pcMode; uint pcR0; uint pcR1; uint pcR2; uint pcR3; };
-RWByteAddressBuffer charMask : register(u2, space19);
+#ifdef GI_PRECLEAN_CHAR
+// R557 GI PRE-CLEAN CHARACTERS: the shared character mask buffer at u1 space19
+// (same binding the CHAR GI clamp used). Near plane = mask dilated 3 px.
+RWByteAddressBuffer charGI : register(u1, space19);
+bool MaskMatches(uint w,uint h){const uint2 d=charGI.Load2(4);return d.x==w&&d.y==h&&charGI.Load(28)!=0u;}
 bool PrecleanSelected(uint2 p,uint w,uint h){
- if(pcMode!=2u)return true;
- const uint4 hdr=charMask.Load4(0);const uint nb=charMask.Load(28);
- if(hdr.y!=w||hdr.z!=h||nb==0u)return false;
- return ((charMask.Load((nb+p.y*hdr.w+p.x/32u)*4u)>>(p.x&31u))&1u)!=0u;
+ const uint words=(w+31u)/32u,nb=charGI.Load(28);
+ return ((charGI.Load((nb+p.y*words+p.x/32u)*4u)>>(p.x&31u))&1u)!=0u;
 }
+// History lives in the mask buffer right after the mask data (256-byte aligned).
+static uint gHB=0;
+uint HistoryBase(uint w,uint h){const uint words=(w+31u)/32u,tiles=((w+7u)/8u)*((h+15u)/16u);return ((16u+2u*words*h+tiles*8u)*4u+255u)&~255u;}
+uint2 HGet(uint i){return charGI.Load2(gHB+i*8u);}
+void HSet(uint i,uint2 v){charGI.Store2(gHB+i*8u,v);}
+#else
+RWStructuredBuffer<uint2> giHistory : register(u1, space19);
+uint2 HGet(uint i){return giHistory[i];}
+void HSet(uint i,uint2 v){giHistory[i]=v;}
 #endif
+#include "gi_frozen_receiver.hlsl"
 
 #ifndef GI_HISTORY_ALPHA
 #define GI_HISTORY_ALPHA 0.2f
@@ -57,12 +63,16 @@ uint MatrixBase(uint w,uint h,uint slot){return 2u*w*h+slot*9u;}
 [numthreads(8,16,1)]
 void main(uint3 group:SV_GroupID,uint3 local:SV_GroupThreadID,uint3 id:SV_DispatchThreadID) {
  uint w,h;g_rwtDiffuseGIColorTarget.GetDimensions(w,h);
+#ifdef GI_PRECLEAN_CHAR
+ if(!MaskMatches(w,h))return; // uniform: the whole dispatch skips
+ gHB=HistoryBase(w,h);
+#endif
  const uint frame=giCB0[69].z,slot=frame&1u;
  if(id.x==0u&&id.y==0u){
   const float4x4 c2w=float4x4(asfloat(giCB0[22]),asfloat(giCB0[23]),asfloat(giCB0[24]),asfloat(giCB0[25]));
   const float4x4 m=Inverse(c2w);const uint b=MatrixBase(w,h,slot);
-  [unroll]for(uint r=0;r<4u;++r){giHistory[b+r*2u]=asuint(m[r].xy);giHistory[b+r*2u+1u]=asuint(m[r].zw);}
-  giHistory[b+8u]=uint2(any(m[3]!=0)||any(m[2]!=0)?frame+1u:0u,0u);
+  [unroll]for(uint r=0;r<4u;++r){HSet(b+r*2u,asuint(m[r].xy));HSet(b+r*2u+1u,asuint(m[r].zw));}
+  HSet(b+8u,uint2(any(m[3]!=0)||any(m[2]!=0)?frame+1u:0u,0u));
  }
  const int2 base=int2(group.xy)*int2(8,16)-1;
  for(uint i=local.y*8u+local.x;i<180u;i+=128u){
@@ -73,12 +83,12 @@ void main(uint3 group:SV_GroupID,uint3 local:SV_GroupThreadID,uint3 id:SV_Dispat
  if(id.x>=w||id.y>=h)return;
  const int c=int((local.y+1u)*10u+local.x+1u);
  float3 cur=tile[c];
-#ifdef GI_PRECLEAN
+#ifdef GI_PRECLEAN_CHAR
  // Unselected pixels keep the game's value; history still records it so a
  // pixel that becomes character next frame has a valid previous value.
  if(!PrecleanSelected(id.xy,w,h)){
   const float d=g_tLinearDepth.Load(int3(id.xy,0)).x;
-  giHistory[slot*w*h+id.y*w+id.x]=Pack(cur,d>0&&isfinite(d)?d:0.0f);return;
+  HSet(slot*w*h+id.y*w+id.x,Pack(cur,d>0&&isfinite(d)?d:0.0f));return;
  }
 #endif
  // Neighbourhood statistics (3x3) and the speckle cap.
@@ -94,15 +104,15 @@ void main(uint3 group:SV_GroupID,uint3 local:SV_GroupThreadID,uint3 id:SV_Dispat
  float3 result=cur;
  const GIFrozenReceiver rcv=GIFrozenDecodeReceiver(id.xy,g_tGBuffer1.Load(int3(id.xy,0)),depth,g_tClipDepth.Load(int3(id.xy,0)).x,giCB0);
  const uint pb=MatrixBase(w,h,slot^1u);
- if(rcv.valid&&depth>0&&isfinite(depth)&&giHistory[pb+8u].x==frame&&frame!=0u){
+ if(rcv.valid&&depth>0&&isfinite(depth)&&HGet(pb+8u).x==frame&&frame!=0u){
   float4x4 m;
-  [unroll]for(uint r=0;r<4u;++r)m[r]=float4(asfloat(giHistory[pb+r*2u]),asfloat(giHistory[pb+r*2u+1u]));
+  [unroll]for(uint r=0;r<4u;++r)m[r]=float4(asfloat(HGet(pb+r*2u)),asfloat(HGet(pb+r*2u+1u)));
   const float4 clip=rcv.world.x*m[0]+rcv.world.y*m[1]+rcv.world.z*m[2]+m[3];
   if(clip.w>0&&isfinite(clip.w)){
    const float2 ndc=clip.xy/clip.w;
    const int2 q=int2(floor(float2((ndc.x+1)*.5f,(1-ndc.y)*.5f)/asfloat(giCB0[1].zw)));
    if(all(q>=0)&&q.x<int(w)&&q.y<int(h)){
-    float3 hc;float hd;Unpack(giHistory[(slot^1u)*w*h+uint(q.y)*w+uint(q.x)],hc,hd);
+    float3 hc;float hd;Unpack(HGet((slot^1u)*w*h+uint(q.y)*w+uint(q.x)),hc,hd);
     if(hd>0&&abs(hd-depth)<=.03f*depth&&all(isfinite(hc))){
      hc=clamp(hc,max(mean-1.25f*sigma,0.0f),mean+1.25f*sigma);
      result=lerp(hc,cur,GI_HISTORY_ALPHA);
@@ -112,5 +122,5 @@ void main(uint3 group:SV_GroupID,uint3 local:SV_GroupThreadID,uint3 id:SV_Dispat
  }
  result=Finite(result);
  g_rwtDiffuseGIColorTarget[id.xy]=float4(result,1);
- giHistory[slot*w*h+id.y*w+id.x]=Pack(result,rcv.valid&&isfinite(depth)?depth:0.0f);
+ HSet(slot*w*h+id.y*w+id.x,Pack(result,rcv.valid&&isfinite(depth)?depth:0.0f));
 }

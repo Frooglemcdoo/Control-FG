@@ -31,6 +31,7 @@ constexpr unsigned kHeaderWords=16;
 inline unsigned long long NearBase(unsigned w,unsigned h)noexcept{const unsigned long long words=(w+31u)/32u,tiles=1ull*((w+7u)/8u)*((h+15u)/16u);return kHeaderWords+words*h+tiles*8ull;}
 inline unsigned long long Bytes(unsigned w,unsigned h)noexcept{
  const unsigned long long words=(w+31u)/32u,tiles=1ull*((w+7u)/8u)*((h+15u)/16u);
- return (kHeaderWords+2ull*words*h+tiles*8ull)*4ull;
+ // R557: + GI PRE-CLEAN history (two 8-byte slots per pixel + 18 matrix records).
+ return (((kHeaderWords+2ull*words*h+tiles*8ull)*4ull+255ull)&~255ull)+(2ull*w*h+18ull)*8ull;
 }
 }
