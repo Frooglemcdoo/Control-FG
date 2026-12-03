@@ -1,0 +1,24 @@
+name: diag-native-gi-dump
+on:
+  push:
+    branches: [diag/native-gi-dump]
+jobs:
+  dump:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dump native GI ray library
+        shell: pwsh
+        run: |
+          $dxc=Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/dxc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          foreach($v in 0){
+            $b=[Convert]::FromBase64String((Get-Content -Raw "research/gi-sequence-r264/gi-ray-$v.dxbc.b64"))
+            [IO.File]::WriteAllBytes("$env:RUNNER_TEMP/gi-$v.dxil",$b)
+            & $dxc.FullName -dumpbin "$env:RUNNER_TEMP/gi-$v.dxil" > "$env:RUNNER_TEMP/gi-$v.txt"
+            $t=Get-Content "$env:RUNNER_TEMP/gi-$v.txt"
+            Write-Host "=== RESOURCES ==="
+            $t | Select-String -Pattern '^; (g_|Name|---| *[a-zA-Z_]+ +(texture|UAV|cbuffer|sampler))' | ForEach-Object { Write-Host $_.Line }
+            Write-Host "=== RAYGEN ==="
+            $in=$false
+            foreach($l in $t){ if($l -match '^define void .*rayGenMain'){$in=$true}; if($in){Write-Host $l}; if($in -and $l -eq '}'){break} }
+          }
