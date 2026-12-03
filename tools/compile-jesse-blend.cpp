@@ -21,6 +21,7 @@ int main() {
     if(int r=Compile(L"src/shaders/rr_jesse_blend.hlsl","BlendCharacter","build/rr_jesse_blend_compiled.h","kRRJesseBlendShader"))return r;
     if(int r=Compile(L"src/shaders/char_gi_mask.hlsl","BuildMask","build/char_gi_mask_compiled.h","kCharGIMaskShader"))return 10+r;
     if(int r=Compile(L"src/shaders/char_gi_mask.hlsl","BuildNear","build/char_gi_near_compiled.h","kCharGINearShader"))return 20+r;
+    if(int r=Compile(L"src/shaders/rr_albedo_floor.hlsl","FloorCharacterAlbedo","build/rr_albedo_floor_compiled.h","kRRAlbedoFloorShader"))return 30+r;
     std::puts("PASS: jesse blend + char gi mask compute shaders compiled cs_5_0");
     return 0;
 }

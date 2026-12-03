@@ -18,7 +18,7 @@ RWTexture2D<float> HairResponsivity : register(u3);
 
 cbuffer GuideConstants : register(b0) {
     uint InvertSmoothness; // Control: 1 => roughness = 1 - GBuffer1.B
-    uint GuideFlags;       // bit0 material table/GBuffer2, bit1 EnvBRDF, bit2 replay, bit3 world view angle, bit4 R554 character albedo floor (ReservedX)
+    uint GuideFlags;       // bit0 material table/GBuffer2, bit1 EnvBRDF, bit2 replay, bit3 world view angle
     uint Width;
     uint Height;
     float ProjectionX;
@@ -215,18 +215,6 @@ void GenerateLiveGuides(uint3 tid : SV_DispatchThreadID) {
                 hairResponsivity = -0.75f * max(1.0f-hairWeight, edge);
             }
             diffuseGuide = hairWeight == 1.0f ? albedo : lerp(materialGuide, albedo, hairWeight);
-            // R554 CHAR ALBEDO FLOOR: RR divides the lighting by this guide and
-            // multiplies it back after denoising. Near-black texels (hair strand
-            // edges, partial hair over the F0 material value, dark skin detail)
-            // or a near-zero colour channel blow single pixels up into red, white
-            // and green speckles. Raising dark values changes only the domain RR
-            // denoises in, not the final colour (the division and multiplication
-            // cancel), and uses no history.
-            if ((GuideFlags & 16u) != 0u) {
-                const float peak = max(diffuseGuide.r, max(diffuseGuide.g, diffuseGuide.b));
-                const float level = max(peak, ReservedX);
-                diffuseGuide = max(diffuseGuide, max(ReservedX, 0.35f * level).xxx);
-            }
         }
     }
     HairResponsivity[tid.xy] = hairResponsivity;
