@@ -282,6 +282,9 @@ static void RRLiveBeforeImpl(ID3D12GraphicsCommandList* list,const control_rr::L
             }
             constants.guideFlags|=4u;
             s.texturedAlbedoValid=true;
+            // R554 F10 CHAR ALBEDO FLOOR (0 = off).
+            const unsigned floorStep=control_rr::rrUserAlbedoFloor.load(std::memory_order_relaxed);
+            if(floorStep){static const float floors[]={0.0f,0.05f,0.10f,0.20f};constants.guideFlags|=16u;constants.reservedX=floors[floorStep&3u];}
         }
         // Restrict this comparison to a same-frame, audited world replay and
         // the captured symmetric perspective shape. Unsupported cameras retain

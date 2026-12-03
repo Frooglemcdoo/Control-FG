@@ -44,6 +44,7 @@ enum class RRSkinMode : unsigned int { Off=0, Responsivity=1 };
 inline std::atomic<unsigned int> rrUserSkinMode{static_cast<unsigned int>(RRSkinMode::Off)};
 // R545 F10 CHAR DENOISE: 0 off, 1 on (temporal + 2 a-trous), 2 strong (3 a-trous), 3 show mask. While on, the character
 // coverage replay (old skin experiment) runs to provide the mask.
+inline std::atomic<unsigned int> rrUserAlbedoFloor{2}; // R554 F10 CHAR ALBEDO FLOOR: 0 off, 1 0.05, 2 0.10 (default), 3 0.20
 inline std::atomic<unsigned int> rrUserHairMask{1}; // R547 F10 HAIR RR MASK: 1 on (game default path), 0 off
 inline std::atomic<unsigned int> rrUserJesseBlend{0}; // R546: off, replaced by F10 CHAR GI
 inline void RRUserCaptureFailure(RRWaitReason reason) noexcept {

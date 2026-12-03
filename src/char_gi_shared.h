@@ -9,7 +9,7 @@
 //   [16..)   mask: 1 bit per pixel, row-major, (width+31)/32 words per row
 //   [tiles)  per 8x16 tile: char rgb, char count, all rgb, all count (floats)
 namespace char_gi {
-inline std::atomic<unsigned> mode{3}; // F10 CHAR GI: 0 FULL, 1 SMOOTH, 2 OFF, 3 CLAMP 6x, 4 CLAMP 3x (R550 default CLAMP 6x)
+inline std::atomic<unsigned> mode{0}; // R554: GI-side character passes off by default (speckles are RR-side) // F10 CHAR GI: 0 FULL, 1 SMOOTH, 2 OFF, 3 CLAMP 6x, 4 CLAMP 3x (R550 default CLAMP 6x)
 // F10 CHAR RAYS: 0 off, else extra rays traced on character pixels (R552: 4/6/8/10)
 // on top of the game's own 1-ray GI, which stays for the rest of the frame.
 inline std::atomic<unsigned> rays{0};
