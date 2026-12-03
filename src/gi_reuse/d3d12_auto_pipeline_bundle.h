@@ -37,6 +37,7 @@ public:
  // the hit store (u1 space19) and an upload ring of raygen records.
  D3D12AutoEvaluator charCopy,charShade;
  D3D12AutoEvaluator precleanDespeckle,precleanHistory; // R555 GI PRE-CLEAN
+ D3D12AutoEvaluator charSelect; // R558: mask -> history-buffer selection copy at GI ray time
  bool precleanReady=false;
  bool charOverlayReady=false;
  static constexpr UINT64 kOverlayHitBudget=192ull<<20;
@@ -88,7 +89,8 @@ public:
  struct RetiredHistory {Microsoft::WRL::ComPtr<ID3D12Resource> buffer;UINT64 call=0;};
  std::vector<RetiredHistory> retiredHistory;
  UINT64 historyCalls=0,historyBytes=0;
- static UINT64 HistoryBytes(UINT width,UINT height)noexcept{const UINT64 w=(UINT64(width)+7)/8*8,h=(UINT64(height)+15)/16*16;return w*h*16ull+256ull;}
+ // R558: + selection plane for GI PRE-CLEAN CHARACTERS (16-byte header + 1 bit/pixel).
+ static UINT64 HistoryBytes(UINT width,UINT height)noexcept{const UINT64 w=(UINT64(width)+7)/8*8,h=(UINT64(height)+15)/16*16;return w*h*16ull+256ull+16ull+((w+31ull)/32ull)*h*4ull+256ull;}
  D3D12_GPU_VIRTUAL_ADDRESS History(ID3D12Device* device,UINT width,UINT height,bool* created=nullptr)noexcept {
   std::lock_guard<std::mutex> lock(historyMutex);
   ++historyCalls;

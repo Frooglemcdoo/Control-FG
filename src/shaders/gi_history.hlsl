@@ -12,17 +12,16 @@ Texture2D<float4> g_tClipDepth : register(t3, space0);
 cbuffer sys_constants : register(b0) { uint4 giCB0[71]; };
 RWTexture2D<float4> g_rwtDiffuseGIColorTarget : register(u0, space0);
 #ifdef GI_PRECLEAN_CHAR
-// R557 GI PRE-CLEAN CHARACTERS: the shared character mask buffer at u1 space19
-// (same binding the CHAR GI clamp used). Near plane = mask dilated 3 px.
+// R558 GI PRE-CLEAN CHARACTERS: selection bits live in the GI history buffer
+// (u1 space19), copied from the character mask at GI ray time.
 RWByteAddressBuffer charGI : register(u1, space19);
-bool MaskMatches(uint w,uint h){const uint2 d=charGI.Load2(4);return d.x==w&&d.y==h&&charGI.Load(28)!=0u;}
+uint SelectBase(uint w,uint h){return (((2u*w*h+18u)*8u)+255u)&~255u;}
+bool MaskMatches(uint w,uint h){const uint2 d=charGI.Load2(SelectBase(w,h));return d.x==w&&d.y==h;}
 bool PrecleanSelected(uint2 p,uint w,uint h){
- const uint words=(w+31u)/32u,nb=charGI.Load(28);
- return ((charGI.Load((nb+p.y*words+p.x/32u)*4u)>>(p.x&31u))&1u)!=0u;
+ const uint words=(w+31u)/32u;
+ return ((charGI.Load(SelectBase(w,h)+16u+(p.y*words+p.x/32u)*4u)>>(p.x&31u))&1u)!=0u;
 }
-// History lives in the mask buffer right after the mask data (256-byte aligned).
 static uint gHB=0;
-uint HistoryBase(uint w,uint h){const uint words=(w+31u)/32u,tiles=((w+7u)/8u)*((h+15u)/16u);return ((16u+2u*words*h+tiles*8u)*4u+255u)&~255u;}
 uint2 HGet(uint i){return charGI.Load2(gHB+i*8u);}
 void HSet(uint i,uint2 v){charGI.Store2(gHB+i*8u,v);}
 #else
@@ -65,7 +64,7 @@ void main(uint3 group:SV_GroupID,uint3 local:SV_GroupThreadID,uint3 id:SV_Dispat
  uint w,h;g_rwtDiffuseGIColorTarget.GetDimensions(w,h);
 #ifdef GI_PRECLEAN_CHAR
  if(!MaskMatches(w,h))return; // uniform: the whole dispatch skips
- gHB=HistoryBase(w,h);
+ gHB=0u; // same layout as the plain GI history buffer
 #endif
  const uint frame=giCB0[69].z,slot=frame&1u;
  if(id.x==0u&&id.y==0u){

@@ -22,7 +22,8 @@ inline std::atomic<unsigned long long> overlayShaded{0};
 // R555 F10 GI PRE-CLEAN: 0 off, 1 all pixels, 2 characters only (default).
 inline std::atomic<unsigned> preclean{0}; // R556: off at start; select ALL/CHARS in game
 inline std::atomic<unsigned long long> precleaned{0};
-inline std::atomic<unsigned> maskStreak{0}; // R556: consecutive frames with character coverage
+inline std::atomic<unsigned> maskStreak{0};
+inline std::atomic<unsigned long long> selectFrame{0}; // R558: frame whose selection copy was recorded // R556: consecutive frames with character coverage
 inline bool MaskWanted()noexcept{return mode.load(std::memory_order_relaxed)!=0u||rays.load(std::memory_order_relaxed)!=0u||preclean.load(std::memory_order_relaxed)==2u;}
 inline std::atomic<unsigned long long> buffer{0};   // GPU virtual address, 0 = none
 inline std::atomic<unsigned long long> lastTick{0}; // GetTickCount64 of the last mask write
@@ -31,7 +32,6 @@ constexpr unsigned kHeaderWords=16;
 inline unsigned long long NearBase(unsigned w,unsigned h)noexcept{const unsigned long long words=(w+31u)/32u,tiles=1ull*((w+7u)/8u)*((h+15u)/16u);return kHeaderWords+words*h+tiles*8ull;}
 inline unsigned long long Bytes(unsigned w,unsigned h)noexcept{
  const unsigned long long words=(w+31u)/32u,tiles=1ull*((w+7u)/8u)*((h+15u)/16u);
- // R557: + GI PRE-CLEAN history (two 8-byte slots per pixel + 18 matrix records).
- return (((kHeaderWords+2ull*words*h+tiles*8ull)*4ull+255ull)&~255ull)+(2ull*w*h+18ull)*8ull;
+ return (kHeaderWords+2ull*words*h+tiles*8ull)*4ull; // R558: history moved back out
 }
 }

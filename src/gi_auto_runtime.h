@@ -246,6 +246,31 @@ inline void CharOverlay(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RA
   const auto n=++overlayRecorded;if(n<=4||n%600==0)Log("CHAR_OVERLAY_R552 traced=1 rays=%u capacity=%u width=%u height=%u frame=%llu count=%llu",k,capacity,w,h,frame,n);
  }catch(...){CharOverlaySkip("exception");}
 }
+// R558 GI PRE-CLEAN CHARACTERS: copy the character mask's near plane into the
+// GI history buffer at GI ray time (where the R553 overlay read the mask safely).
+inline std::atomic<unsigned long long> selectRecorded{0};
+inline void CharSelect(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RAYS_DESC* desc,ID3D12StateObject* state,UINT64 frame)noexcept {
+ if(char_gi::preclean.load(std::memory_order_relaxed)!=2u)return;
+ const auto mask=char_gi::buffer.load(std::memory_order_acquire);
+ if(!mask||GetTickCount64()-char_gi::lastTick.load(std::memory_order_acquire)>=250ull||char_gi::maskStreak.load(std::memory_order_relaxed)<30u)return;
+ try {
+  gi_reuse::ComputeBindingSnapshot bindings;UINT64 ignored=0;
+  if(!native_lighting::gi_compute_hooks::Capture(list,bindings,ignored)||bindings.rays.Get()!=state)return;
+  auto bundle=native_lighting::gi_auto_prepare::ForRoot(bindings.root.Get());if(!bundle||!bundle->precleanReady||!bundle->historyReady)return;
+  Microsoft::WRL::ComPtr<ID3D12Device> device;if(FAILED(list->GetDevice(IID_PPV_ARGS(&device))))return;
+  const UINT w=desc->Width,h=desc->Height;
+  bool created=false;const auto history=bundle->History(device.Get(),(w+7u)/8u*8u,(h+15u)/16u*16u,&created);if(!history)return;
+  D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;b.UAV.pResource=nullptr;
+  const UINT constants[5]={w,h,UINT(frame),0u,0u};const UINT words=(w+31u)/32u;
+  native_lighting::gi_compute_hooks::Mute mute;
+  list->ResourceBarrier(1,&b);
+  const bool ok=bundle->charSelect.RecordOverlay(list,bindings,(words+63u)/64u,h,history,mask,constants,true);
+  list->ResourceBarrier(1,&b);
+  bindings.Restore(list);
+  if(ok)char_gi::selectFrame.store(frame,std::memory_order_release);
+  const auto n=++selectRecorded;if(n<=4||n%1800==0)Log("PRECLEAN_R558 select=%u frame=%llu width=%u height=%u count=%llu",unsigned(ok),frame,w,h,n);
+ }catch(...){}
+}
 inline bool Ray(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RAYS_DESC* desc,ID3D12StateObject* state)noexcept {
  if(control_diagnostics::BlocksOwnedGI(gi_scene_capture::Enabled()))return Skip(0,"diagnostics_active");
  if(halted.load())return false;
@@ -260,7 +285,7 @@ inline bool Ray(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RAYS_DESC*
  if(!Provider("g_uRTDiffuseRayCount",rays))return Skip(5,"ray_count_provider");
  if(rays==1u){
   UINT p1=0,ps1=0; // R552: the game's own 1-ray GI stays; add character rays first
-  if(Provider("g_uDGIPass",p1)&&p1==0&&Provider("g_uDGIPassCount",ps1)&&ps1==1)CharOverlay(list,desc,state,scope.frame);
+  if(Provider("g_uDGIPass",p1)&&p1==0&&Provider("g_uDGIPassCount",ps1)&&ps1==1){CharOverlay(list,desc,state,scope.frame);CharSelect(list,desc,state,scope.frame);}
  }
  if(rays!=10&&rays!=4&&rays!=2)return Skip(6,"ray_count_not_two_four_or_ten");
  // A native 2-ray frame (startup, RR not yet full) has no matching evaluator.
@@ -396,7 +421,8 @@ inline bool NativePost(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z)noex
  const unsigned pre=char_gi::preclean.load(std::memory_order_relaxed);
  const bool maskFresh=char_gi::buffer.load(std::memory_order_acquire)!=0&&GetTickCount64()-char_gi::lastTick.load(std::memory_order_acquire)<250ull;
  // R556: CHARACTERS waits for 30 frames of steady character coverage (level loads).
- const bool preclean=pre==1u||(pre==2u&&maskFresh&&char_gi::maskStreak.load(std::memory_order_relaxed)>=30u);
+ const bool preclean=pre==1u||(pre==2u&&maskFresh&&char_gi::maskStreak.load(std::memory_order_relaxed)>=30u&&
+  char_gi::selectFrame.load(std::memory_order_acquire)==gi_native_render_scope::current.frame&&gi_native_render_scope::current.frame!=0);
  if(preclean){despeckle=false;history=false;} // pre-clean replaces them
  const bool charWanted=!overlay&&char_gi::mode.load(std::memory_order_relaxed)!=0u&&char_gi::buffer.load(std::memory_order_acquire)!=0&&
   GetTickCount64()-char_gi::lastTick.load(std::memory_order_acquire)<250ull;
@@ -434,16 +460,19 @@ inline bool NativePost(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z)noex
     {native_lighting::gi_compute_hooks::Mute mute;h=bundle->history.RecordNative(cmd.Get(),bindings,x,y,historyAddress);}
     cmd->ResourceBarrier(1,&b);
    }
-  }else if(pre==2u&&bundle->precleanReady){
-   const auto mask=char_gi::buffer.load(std::memory_order_acquire);
-   if(mask){
-    {native_lighting::gi_compute_hooks::Mute mute;d=bundle->precleanDespeckle.RecordNative(cmd.Get(),bindings,x,y,mask);}
+  }else if(pre==2u&&bundle->precleanReady&&bundle->historyReady){
+   // R558: selection and history both in the GI history buffer; the RR-side
+   // character mask buffer is never bound here.
+   Microsoft::WRL::ComPtr<ID3D12Device> device;cmd->GetDevice(IID_PPV_ARGS(&device));
+   const auto historyAddress=bundle->History(device.Get(),x*8u,y*16u);
+   if(historyAddress){
+    {native_lighting::gi_compute_hooks::Mute mute;d=bundle->precleanDespeckle.RecordNative(cmd.Get(),bindings,x,y,historyAddress);}
     cmd->ResourceBarrier(1,&b);
-    {native_lighting::gi_compute_hooks::Mute mute;h=bundle->precleanHistory.RecordNative(cmd.Get(),bindings,x,y,mask);}
+    {native_lighting::gi_compute_hooks::Mute mute;h=bundle->precleanHistory.RecordNative(cmd.Get(),bindings,x,y,historyAddress);}
     cmd->ResourceBarrier(1,&b);
    }
   }
-  const auto n=++char_gi::precleaned;if(n<=4||n%600==0)Log("PRECLEAN_R557 recorded=%u despeckle=%u history=%u mode=%s count=%llu groups=%ux%u",unsigned(d&&h),unsigned(d),unsigned(h),pre==2u?"characters":"all",n,x,y);
+  const auto n=++char_gi::precleaned;if(n<=4||n%600==0)Log("PRECLEAN_R558 recorded=%u despeckle=%u history=%u mode=%s count=%llu groups=%ux%u",unsigned(d&&h),unsigned(d),unsigned(h),pre==2u?"characters":"all",n,x,y);
   ok=ok||(d&&h);
  }
  if(despeckle&&!history&&bundle->despeckleReady){ // history already caps speckles

@@ -42,6 +42,7 @@ if a.restir:
  # R552 CHAR OVERLAY: hit copy (ray-time bindings) and shade (evaluator bindings).
  stages.append(('CharCopy',ROOT/'src/shaders/gi_char_copy.hlsl','cs_6_0','main'))
  # R555 GI PRE-CLEAN: despeckle + history with an ALL/CHARACTERS gate.
+ stages.append(('CharSelect',ROOT/'src/shaders/gi_char_select.hlsl','cs_6_0','main'))
  stages.append(('PrecleanDespeckle',ROOT/'src/shaders/gi_native_despeckle.hlsl','cs_6_0','main'))
  stages.append(('PrecleanHistory',ROOT/'src/shaders/gi_history.hlsl','cs_6_0','main'))
  charShade=out/'gi-char-shade.hlsl';charShade.write_text((ROOT/'src/shaders/gi_char_shade.hlsl').read_text().replace('"gi_evaluator_secondary.generated.hlsl"','"gi_auto_secondary.generated.hlsl"'))
