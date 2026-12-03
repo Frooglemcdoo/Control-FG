@@ -42,8 +42,15 @@ inline UINT LaunchRays()noexcept {
  // R552: CHAR RAYS no longer forces the owned 10-ray path (character overlay on the native 1-ray GI)
  if(gi_auto_capture::giMode.load(std::memory_order_relaxed)>=3u)return 1u; // R538 native GI modes
  const UINT forced=rayOverride.load(std::memory_order_relaxed);
- if(forced)return forced;
- return autoRays.load(std::memory_order_relaxed)?AutoRays(rays):rays;
+ const UINT chosen=forced?forced:(autoRays.load(std::memory_order_relaxed)?AutoRays(rays):rays);
+ // R564 CHAR RAYS (guided owned path): GI MODE AVERAGE with 2/4 rays launches 10
+ // slices; Jesse/NPC pixels trace CHAR RAYS of them, every other pixel `chosen`.
+ const UINT charRays=char_gi::rays.load(std::memory_order_relaxed);
+ if(charRays>chosen&&(chosen==2u||chosen==4u)&&gi_auto_capture::giMode.load(std::memory_order_relaxed)==2u){
+  char_gi::worldRays.store(chosen,std::memory_order_relaxed);return 10u;
+ }
+ char_gi::worldRays.store(0,std::memory_order_relaxed);
+ return chosen;
 }
 inline std::atomic<void(*)(bool)noexcept> bypassed{nullptr};
 inline void Bypassed(bool evaluator)noexcept {if(const auto callback=bypassed.load())callback(evaluator);}

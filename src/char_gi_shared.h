@@ -13,6 +13,7 @@ inline std::atomic<unsigned> mode{0}; // R554: GI-side character passes off by d
 // F10 CHAR RAYS: 0 off, else extra rays traced on character pixels (R552: 4/6/8/10)
 // on top of the game's own 1-ray GI, which stays for the rest of the frame.
 inline std::atomic<unsigned> rays{0};
+inline std::atomic<unsigned> worldRays{0}; // R564: rays per pixel off characters when CHAR RAYS lifts the launch to 10
 // R552 CHAR OVERLAY: set by the GI ray hook when the character passes were
 // recorded for the current frame; the GI evaluator hook then shades them.
 inline std::atomic<unsigned long long> overlayFrame{0};

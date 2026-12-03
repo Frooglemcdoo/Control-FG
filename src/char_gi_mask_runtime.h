@@ -79,7 +79,7 @@ static void CharGIMaskBeforeEvaluation(ID3D12GraphicsCommandList* list,ID3D12Res
   list->SetComputeRootDescriptorTable(0,gpu);
   list->SetComputeRootUnorderedAccessView(1,c->buffer->GetGPUVirtualAddress());
   const UINT words=(width+31)/32;
-  const UINT constants[8]={width,height,words,mode,UINT(frame),character?1u:0u,char_gi::rays.load(std::memory_order_relaxed),UINT(char_gi::NearBase(width,height))};
+  const UINT constants[8]={width,height,words,mode,UINT(frame),character?1u:0u,char_gi::rays.load(std::memory_order_relaxed)|(char_gi::worldRays.load(std::memory_order_relaxed)<<8),UINT(char_gi::NearBase(width,height))};
   list->SetComputeRoot32BitConstants(2,8,constants,0);
   list->Dispatch((words+63)/64,height,1);
   D3D12_RESOURCE_BARRIER u{};u.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;u.UAV.pResource=c->buffer;list->ResourceBarrier(1,&u);

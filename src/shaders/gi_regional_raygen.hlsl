@@ -66,11 +66,11 @@ void giAutoRaygen() {
  // indices are a random rotation of the 10 strata (unbiased, stratified). The
  // other slices are marked skipped (weight -1) and Lighting ignores them.
  uint traced=selection.rayCount,rotation=0;
- if(false){ // R552: the CHAR RAYS owned-path mode (R549) is replaced by the overlay
-  const uint4 hdr=charMask.Load4(0);const uint charRays=charMask.Load(20);
+ if(selection.rayCount==10u){ // R564: CHAR RAYS on the guided owned path (word 5 = char | world<<8)
+  const uint4 hdr=charMask.Load4(0);const uint packed=charMask.Load(20);const uint charRays=packed&255u,worldRays=max(packed>>8,1u);
   uint gw,gh;gbuffer.GetDimensions(gw,gh);
-  if(charRays>0u&&hdr.y==gw&&hdr.z==gh&&hdr.w==(gw+31u)/32u){
-   traced=GICharNear(pixel,hdr.w,gw,gh)?min(charRays,10u):1u;
+  if(charRays>0u&&(packed>>8)!=0u&&hdr.y==gw&&hdr.z==gh&&hdr.w==(gw+31u)/32u){
+   traced=GICharNear(pixel,hdr.w,gw,gh)?min(charRays,10u):min(worldRays,10u);
    rotation=GIProducerHash(pixel.x*0x9e3779b9u^pixel.y*0x85ebca6bu^selection.sampleFrame*0xc2b2ae35u)%10u;
   }
  }
