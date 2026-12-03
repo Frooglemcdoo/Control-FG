@@ -188,7 +188,7 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
   }
 #endif
  }
- if(bestTraining.valid)key=GIMakeWorldGuideKey(GIFrozenPoint(source.origin*.125f),GIFrozenPoint(source.normal));
+ if(bestTraining.valid)key=GIMakeWorldGuideKey(GIFrozenPoint(source.origin*.25f),GIFrozenPoint(source.normal));
  const float rayDivisor=float(max(tracedCount,1u));
  valid=valid&&tracedCount>0u;
  float3 radiance=weightedSum/rayDivisor;

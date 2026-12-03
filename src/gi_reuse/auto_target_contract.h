@@ -28,7 +28,7 @@ static const uint GIRegionalStripes=32;
 #ifdef __cplusplus
 #ifdef CONTROL_GI_REGIONAL
 inline constexpr unsigned GIAutoLinkStride=16;
-inline constexpr unsigned GIAutoTrainingStride=64,GIAutoCellStride=16*(1+GIRegionalStripes),GIAutoPublicationBytes=4096*84;
+inline constexpr unsigned GIAutoTrainingStride=64,GIAutoCellStride=16*(1+GIRegionalStripes),GIAutoPublicationBytes=16384*84; // R563: 16384 guide slots (1 m regions)
 #else
 inline constexpr unsigned GIAutoLinkStride=0;
 inline constexpr unsigned GIAutoTrainingStride=32,GIAutoCellStride=32,GIAutoPublicationBytes=64;

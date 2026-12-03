@@ -43,7 +43,7 @@ public:
  bool Record(ID3D12GraphicsCommandList4* list,ID3D12Resource* training,UINT count,
              ID3D12Resource* cells,ID3D12Resource* frozen,UINT slots,UINT frame,UINT epoch,float cellSize,float scoreScale,UINT minimumCount,
              const ComputeBindingSnapshot& restore,ID3D12Resource* prior)const noexcept {
-  if(!root_||!list||!restore.Ready()||count>65535||slots<64||slots>4096||!frame||!epoch||
+  if(!root_||!list||!restore.Ready()||count>65535||slots<64||slots>16384||!frame||!epoch||
      !std::isfinite(cellSize)||cellSize<.01f||cellSize>100||!std::isfinite(scoreScale)||scoreScale<=0||scoreScale>65535||!minimumCount||minimumCount>65535||
      training==cells||training==frozen||cells==frozen||!prior||prior==frozen||!prior->GetGPUVirtualAddress()||prior->GetDesc().Width<UINT64(slots)*sizeof(GIRegionalTarget)||
      !Buffer(training,UINT64(count?count:1)*sizeof(GIRegionalTraining),false)||
