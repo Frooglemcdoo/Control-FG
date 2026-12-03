@@ -28,7 +28,7 @@ inline void Refresh(HWND panel) noexcept {
  else if(rays)swprintf_s(text,L"GI RAYS: %u",rays);else wcscpy_s(text,L"GI RAYS: NATIVE");SetWindowTextW(GetDlgItem(panel,4),text);
  SetWindowTextW(GetDlgItem(panel,8),texture_lod_bias::Label());
  SetWindowTextW(GetDlgItem(panel,9),gi_auto_capture::restirClamp.load()?L"GI CLAMP: ON":L"GI CLAMP: OFF");
- {static const wchar_t* const names[]={L"GI MODE: RESTIR",L"GI MODE: SPECKLE RESTIR",L"GI MODE: CLAMP ONLY",L"GI MODE: NATIVE+DESPECKLE",L"GI MODE: NATIVE"};
+ {static const wchar_t* const names[]={L"GI MODE: RESTIR",L"GI MODE: SPECKLE RESTIR",L"GI MODE: AVERAGE",L"GI MODE: NATIVE+DESPECKLE",L"GI MODE: NATIVE"};
   SetWindowTextW(GetDlgItem(panel,11),names[gi_auto_capture::giMode.load()%gi_auto_capture::kGIModes]);}
  {static const wchar_t* const fixes[]={L"NATIVE GI FIX: OFF",L"NATIVE GI FIX: DESPECKLE",L"NATIVE GI FIX: +HISTORY"};
   SetWindowTextW(GetDlgItem(panel,13),fixes[gi_auto_capture::nativeFix.load()%gi_auto_capture::kNativeFixes]);}

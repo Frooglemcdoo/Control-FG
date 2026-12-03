@@ -34,6 +34,10 @@ static float gRayScale=0;
 static float gRayLevel=-1;
 static uint gRayCount=0;
 static bool gRayPending=false;
+// R559 SPREAD: this receiver's depth and normal, for handing clipped light to
+// neighbouring receivers on the same surface.
+static float gSpDepth=0;
+static float3 gSpNormal=0;
 #ifdef GI_HALF_RES
 // 0 = nothing to reconstruct, 1 = active (traced), 2 = inactive, needs reconstruction.
 static uint gHalfState=0;
@@ -199,6 +203,7 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
  #ifdef GI_RAY_CLAMP
  gRayScale=scale/rayDivisor;gRayCount=selection.rayCount;
  gRayLevel=GIRayMaxChannel(scale*radiance);gRayPending=true;
+ gSpDepth=isfinite(depth)&&depth>0?depth:0;gSpNormal=normalize(source.normal);
 #ifdef GI_RESTIR
  gRsOrigin=source.origin;gRsNormal=normalize(source.normal);gRsDepth=depth;gRsScale=throughput*scale;
 #endif
@@ -218,6 +223,15 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
 groupshared uint blockSlot[2], blockWinner[2], score[128];
 #ifdef GI_RAY_CLAMP
 groupshared float rayLevel[128];
+#ifndef GI_RESTIR
+groupshared float3 spreadExcess[128],spreadNormal[128];
+groupshared float spreadDepth[128],spreadInv[128];
+float GISpreadWeight(int dx,int dy,float za,float zb,float3 na,float3 nb){
+ if(!(za>0)||!(zb>0))return 0;
+ const float rel=abs(za-zb)/max(min(za,zb),1e-4f);
+ return exp(-float(dx*dx+dy*dy)/4.5f)*saturate(1.0f-rel*20.0f)*pow(saturate(dot(na,nb)),8.0f);
+}
+#endif
 #ifdef GI_HALF_RES
 #ifndef GI_RAY_CLAMP
 #error GI_HALF_RES requires GI_RAY_CLAMP (deferred GI target write)
@@ -273,6 +287,7 @@ void main(uint3 dispatchId:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
 #endif
  GroupMemoryBarrierWithGroupSync();
 #ifdef GI_RAY_CLAMP
+ float3 spreadKeep=0,spreadCut=0;
  if(gRayPending){
   const int lx=int(lane%8u),ly=int(lane/8u);
   float levelSum=0,levelTop=0;uint levelCount=0;
@@ -332,10 +347,19 @@ void main(uint3 dispatchId:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
 #else
   const float limitValue=limit?GI_RAY_CLAMP*((levelSum-levelTop)/float(levelCount-1u))+GI_RAY_CLAMP_EPS:0;
 #endif
+#ifdef GI_RESTIR
+  const bool clampOn=true;  // ReSTIR modes: unchanged (clipped light dropped)
+#else
+  // R559 GI MODE AVERAGE: GI CLAMP ON (control bit 22) = clamp and spread the
+  // clipped light to neighbours; OFF = plain average of the rays, no clamp.
+  const bool clampOn=(trainingStepPacked&4194304u)!=0u;
+#endif
   [loop]for(uint r=0;r<gRayCount;++r){
    const float3 c=gRayC[r]*gRayScale;
    const float m=GIRayMaxChannel(c);
-   clamped+=(limit&&m>limitValue)?c*(limitValue/m):c;
+   const bool cut=clampOn&&limit&&m>limitValue;
+   clamped+=cut?c*(limitValue/m):c;
+   if(cut)spreadCut+=c-c*(limitValue/m);
 #ifdef GI_RESTIR
    if(r<4u)gRsFactor[r]=(limit&&m>limitValue)?(limitValue/m):1.0f;
 #endif
@@ -370,9 +394,42 @@ void main(uint3 dispatchId:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
    giRestir[GIRestirIndex(id.xy,selection.sampleFrame&1u,trainingWidth,trainingHeight)]=GIRestirPack(s);
   }
 #endif
-  g_rwtDiffuseGIColorTarget[id.xy]=float4(clamped,1);
+  spreadKeep=clamped;
+ }
+#ifndef GI_RESTIR
+ // R559 SPREAD: energy-preserving hand-off of the clipped light (5x5 within
+ // the 8x16 group, Gaussian, depth 5% and normal^8 matched). Current frame
+ // only: no history, cannot ghost or smear.
+ spreadExcess[lane]=gRayPending?spreadCut:0;spreadDepth[lane]=gRayPending?gSpDepth:0;spreadNormal[lane]=gSpNormal;
+ GroupMemoryBarrierWithGroupSync();
+ {
+  const int lx=int(lane%8u),ly=int(lane/8u);float total=0;
+  const float zs=spreadDepth[lane];const float3 ns=spreadNormal[lane];
+  [unroll]for(int sy=-2;sy<=2;++sy)[unroll]for(int sx=-2;sx<=2;++sx){
+   const int qx=lx+sx,qy=ly+sy;
+   if((sx==0&&sy==0)||qx<0||qx>=8||qy<0||qy>=16)continue;
+   const uint q=uint(qy*8+qx);total+=GISpreadWeight(sx,sy,zs,spreadDepth[q],ns,spreadNormal[q]);
+  }
+  spreadInv[lane]=total>1e-6f?1.0f/total:0.0f;
+ }
+ GroupMemoryBarrierWithGroupSync();
+ if(gRayPending){
+  const int lx=int(lane%8u),ly=int(lane/8u);
+  const float zs=spreadDepth[lane];const float3 ns=spreadNormal[lane];
+  float3 gained=spreadInv[lane]>0?0:spreadCut; // nobody to share with: keep it
+  [unroll]for(int gy=-2;gy<=2;++gy)[unroll]for(int gx=-2;gx<=2;++gx){
+   const int qx=lx+gx,qy=ly+gy;
+   if((gx==0&&gy==0)||qx<0||qx>=8||qy<0||qy>=16)continue;
+   const uint q=uint(qy*8+qx);
+   gained+=spreadExcess[q]*(GISpreadWeight(gx,gy,spreadDepth[q],zs,spreadNormal[q],ns)*spreadInv[q]);
+  }
+  spreadKeep+=gained;
+ }
+#endif
+ if(gRayPending){
+  g_rwtDiffuseGIColorTarget[id.xy]=float4(spreadKeep,1);
 #ifdef GI_HALF_RES
-  halfColor[lane]=clamped;
+  halfColor[lane]=spreadKeep;
 #endif
  }
 #endif

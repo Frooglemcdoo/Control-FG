@@ -210,7 +210,10 @@ public:
 #endif
   }else
 #endif
-  if(!pipelines->evaluator.Record(list,bindings,target,training.Get(),width,height,step,capacity,pixelBytes!=0,roiX,roiY,sceneAudit,textureMipOne_,false,motionBytes!=0))return false;
+  // R559 GI MODE AVERAGE: roiX=8192 sets control bit 22 (GI CLAMP: clamp + spread);
+  // only when no pixel audit is using roiX.
+  const UINT evaluatorRoi=(!pixelBytes&&gi_auto_capture::restirClamp.load(std::memory_order_relaxed))?8192u:(pixelBytes?roiX:0u);
+  if(!pipelines->evaluator.Record(list,bindings,target,training.Get(),width,height,step,capacity,pixelBytes!=0,evaluatorRoi,roiY,sceneAudit,textureMipOne_,false,motionBytes!=0))return false;
   // R540 GI HISTORY: temporal accumulation of the final GI target.
   if(gi_auto_capture::history.load(std::memory_order_relaxed)&&pipelines->historyReady&&!pixelBytes&&!sceneAudit){
    bool created=false;const auto address=pipelines->History(ownerDevice.Get(),width,height,&created);
