@@ -32,7 +32,7 @@ static CharGIMaskOwner* CharGIMaskCreate(ID3D12Device* device,UINT width,UINT he
  RRGuideRelease(blob);RRGuideRelease(errors);
  if(SUCCEEDED(hr)){D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};pd.pRootSignature=c->root;pd.CS={kCharGIMaskShader,sizeof(kCharGIMaskShader)};hr=device->CreateComputePipelineState(&pd,IID_PPV_ARGS(&c->pipeline));}
  if(SUCCEEDED(hr)){D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};pd.pRootSignature=c->root;pd.CS={kCharGINearShader,sizeof(kCharGINearShader)};hr=device->CreateComputePipelineState(&pd,IID_PPV_ARGS(&c->nearPipeline));}
- if(SUCCEEDED(hr)){D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;hd.NumDescriptors=1;hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;hr=device->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&c->heap));}
+ if(SUCCEEDED(hr)){D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;hd.NumDescriptors=8;hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;hr=device->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&c->heap));}
  const UINT64 bytes=(char_gi::Bytes(width,height)+255ull)&~255ull;
  if(SUCCEEDED(hr)){
   D3D12_HEAP_PROPERTIES hp{};hp.Type=D3D12_HEAP_TYPE_DEFAULT;hp.CreationNodeMask=hp.VisibleNodeMask=1;
@@ -64,13 +64,19 @@ static void CharGIMaskBeforeEvaluation(ID3D12GraphicsCommandList* list,ID3D12Res
  __try {
   D3D12_SHADER_RESOURCE_VIEW_DESC sd{};sd.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;sd.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
   sd.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;sd.Texture2D.MipLevels=1;
-  c->device->CreateShaderResourceView(character,&sd,c->heap->GetCPUDescriptorHandleForHeapStart());
+  // R556: one descriptor per frame in flight (8-slot ring). Rewriting a single
+  // shader-visible descriptor while earlier frames still read it is a hazard,
+  // worst at level load when the coverage target is recreated.
+  const UINT ring=UINT(frame%8ull);
+  auto cpu=c->heap->GetCPUDescriptorHandleForHeapStart();cpu.ptr+=SIZE_T(ring)*c->descriptorSize;
+  auto gpu=c->heap->GetGPUDescriptorHandleForHeapStart();gpu.ptr+=UINT64(ring)*c->descriptorSize;
+  c->device->CreateShaderResourceView(character,&sd,cpu);
   D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;b.Transition.pResource=character;b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
   b.Transition.StateBefore=D3D12_RESOURCE_STATE_RENDER_TARGET;b.Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
   if(character)list->ResourceBarrier(1,&b);
   ID3D12DescriptorHeap* heaps[]{c->heap};list->SetDescriptorHeaps(1,heaps);
   list->SetComputeRootSignature(c->root);list->SetPipelineState(c->pipeline);
-  list->SetComputeRootDescriptorTable(0,c->heap->GetGPUDescriptorHandleForHeapStart());
+  list->SetComputeRootDescriptorTable(0,gpu);
   list->SetComputeRootUnorderedAccessView(1,c->buffer->GetGPUVirtualAddress());
   const UINT words=(width+31)/32;
   const UINT constants[8]={width,height,words,mode,UINT(frame),character?1u:0u,char_gi::rays.load(std::memory_order_relaxed),UINT(char_gi::NearBase(width,height))};
@@ -80,6 +86,7 @@ static void CharGIMaskBeforeEvaluation(ID3D12GraphicsCommandList* list,ID3D12Res
   list->SetPipelineState(c->nearPipeline);list->Dispatch((words+63)/64,height,1); // R552 near plane
   list->ResourceBarrier(1,&u);
   if(character){std::swap(b.Transition.StateBefore,b.Transition.StateAfter);list->ResourceBarrier(1,&b);}
+  if(character)char_gi::maskStreak.fetch_add(1,std::memory_order_relaxed);else char_gi::maskStreak.store(0,std::memory_order_relaxed);
   char_gi::buffer.store(c->buffer->GetGPUVirtualAddress(),std::memory_order_release);
   char_gi::lastTick.store(GetTickCount64(),std::memory_order_release);
   if(!character){const auto n=++charGIMaskEmpty;if(n<=4||n%600==0)Log("CHAR_GI_MASK_EMPTY frame=%llu count=%llu reason=no_character_coverage",frame,n);}

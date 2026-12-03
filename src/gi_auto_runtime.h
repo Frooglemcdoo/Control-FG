@@ -395,7 +395,8 @@ inline bool NativePost(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z)noex
  // R555 GI PRE-CLEAN (ALL needs nothing else; CHARACTERS needs a fresh mask).
  const unsigned pre=char_gi::preclean.load(std::memory_order_relaxed);
  const bool maskFresh=char_gi::buffer.load(std::memory_order_acquire)!=0&&GetTickCount64()-char_gi::lastTick.load(std::memory_order_acquire)<250ull;
- const bool preclean=pre==1u||(pre==2u&&maskFresh);
+ // R556: CHARACTERS waits for 30 frames of steady character coverage (level loads).
+ const bool preclean=pre==1u||(pre==2u&&maskFresh&&char_gi::maskStreak.load(std::memory_order_relaxed)>=30u);
  if(preclean){despeckle=false;history=false;} // pre-clean replaces them
  const bool charWanted=!overlay&&char_gi::mode.load(std::memory_order_relaxed)!=0u&&char_gi::buffer.load(std::memory_order_acquire)!=0&&
   GetTickCount64()-char_gi::lastTick.load(std::memory_order_acquire)<250ull;
