@@ -42,7 +42,8 @@ public:
  static UINT OverlayCapacity(UINT w,UINT h,UINT rays)noexcept{const UINT64 c=kOverlayHitBudget/(32ull*(rays?rays:1u));return UINT(c<UINT64(w)*h?c:UINT64(w)*h);}
  std::mutex overlayMutex;
  Microsoft::WRL::ComPtr<ID3D12Resource> overlayStore,overlayRecords;
- std::vector<RetiredHistory> retiredOverlay;
+ struct RetiredOverlay {Microsoft::WRL::ComPtr<ID3D12Resource> buffer;UINT64 call=0;};
+ std::vector<RetiredOverlay> retiredOverlay;
  UINT64 overlayCalls=0,overlayBytes=0;UINT overlayRing=0;
  static constexpr UINT kOverlayRecordStride=128,kOverlayRecordCount=16*10;
  D3D12_GPU_VIRTUAL_ADDRESS OverlayStore(ID3D12Device* device,UINT width,UINT height,bool* created=nullptr)noexcept {
