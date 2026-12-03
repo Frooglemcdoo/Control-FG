@@ -36,6 +36,8 @@ public:
  // R552 CHAR OVERLAY: hit copy (ray-time bindings) + shade (evaluator bindings),
  // the hit store (u1 space19) and an upload ring of raygen records.
  D3D12AutoEvaluator charCopy,charShade;
+ D3D12AutoEvaluator precleanDespeckle,precleanHistory; // R555 GI PRE-CLEAN
+ bool precleanReady=false;
  bool charOverlayReady=false;
  static constexpr UINT64 kOverlayHitBudget=192ull<<20;
  static UINT64 OverlayIndexBytes(UINT w,UINT h)noexcept{return (16ull+4ull*w*h+15ull)&~15ull;}

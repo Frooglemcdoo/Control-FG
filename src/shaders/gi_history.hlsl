@@ -13,6 +13,19 @@ cbuffer sys_constants : register(b0) { uint4 giCB0[71]; };
 RWTexture2D<float4> g_rwtDiffuseGIColorTarget : register(u0, space0);
 RWStructuredBuffer<uint2> giHistory : register(u1, space19);
 #include "gi_frozen_receiver.hlsl"
+#ifdef GI_PRECLEAN
+// R555 GI PRE-CLEAN: mode 1 = every pixel, mode 2 = characters only (mask near
+// plane: Jesse/NPCs from last frame's RR coverage, dilated 3 px).
+cbuffer Preclean : register(b0, space19) { uint pcMode; uint pcR0; uint pcR1; uint pcR2; uint pcR3; };
+RWByteAddressBuffer charMask : register(u2, space19);
+bool PrecleanSelected(uint2 p,uint w,uint h){
+ if(pcMode!=2u)return true;
+ const uint4 hdr=charMask.Load4(0);const uint nb=charMask.Load(28);
+ if(hdr.y!=w||hdr.z!=h||nb==0u)return false;
+ return ((charMask.Load((nb+p.y*hdr.w+p.x/32u)*4u)>>(p.x&31u))&1u)!=0u;
+}
+#endif
+
 #ifndef GI_HISTORY_ALPHA
 #define GI_HISTORY_ALPHA 0.2f
 #endif
@@ -60,6 +73,14 @@ void main(uint3 group:SV_GroupID,uint3 local:SV_GroupThreadID,uint3 id:SV_Dispat
  if(id.x>=w||id.y>=h)return;
  const int c=int((local.y+1u)*10u+local.x+1u);
  float3 cur=tile[c];
+#ifdef GI_PRECLEAN
+ // Unselected pixels keep the game's value; history still records it so a
+ // pixel that becomes character next frame has a valid previous value.
+ if(!PrecleanSelected(id.xy,w,h)){
+  const float d=g_tLinearDepth.Load(int3(id.xy,0)).x;
+  giHistory[slot*w*h+id.y*w+id.x]=Pack(cur,d>0&&isfinite(d)?d:0.0f);return;
+ }
+#endif
  // Neighbourhood statistics (3x3) and the speckle cap.
  float3 sum=0,sum2=0;float levels=0,top=0;
  [unroll]for(int dy=-1;dy<=1;++dy)[unroll]for(int dx=-1;dx<=1;++dx){

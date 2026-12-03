@@ -19,7 +19,10 @@ inline std::atomic<unsigned long long> overlayFrame{0};
 inline std::atomic<unsigned long long> overlayStore{0};
 inline std::atomic<unsigned> overlayRays{0},overlayWidth{0},overlayHeight{0};
 inline std::atomic<unsigned long long> overlayShaded{0};
-inline bool MaskWanted()noexcept{return mode.load(std::memory_order_relaxed)!=0u||rays.load(std::memory_order_relaxed)!=0u;}
+// R555 F10 GI PRE-CLEAN: 0 off, 1 all pixels, 2 characters only (default).
+inline std::atomic<unsigned> preclean{2};
+inline std::atomic<unsigned long long> precleaned{0};
+inline bool MaskWanted()noexcept{return mode.load(std::memory_order_relaxed)!=0u||rays.load(std::memory_order_relaxed)!=0u||preclean.load(std::memory_order_relaxed)==2u;}
 inline std::atomic<unsigned long long> buffer{0};   // GPU virtual address, 0 = none
 inline std::atomic<unsigned long long> lastTick{0}; // GetTickCount64 of the last mask write
 inline std::atomic<unsigned long long> applied{0},skipped{0};

@@ -41,11 +41,14 @@ if a.restir:
  stages.append(('CharClamp',ROOT/'src/shaders/gi_char_clamp.hlsl','cs_6_0','main'))
  # R552 CHAR OVERLAY: hit copy (ray-time bindings) and shade (evaluator bindings).
  stages.append(('CharCopy',ROOT/'src/shaders/gi_char_copy.hlsl','cs_6_0','main'))
+ # R555 GI PRE-CLEAN: despeckle + history with an ALL/CHARACTERS gate.
+ stages.append(('PrecleanDespeckle',ROOT/'src/shaders/gi_native_despeckle.hlsl','cs_6_0','main'))
+ stages.append(('PrecleanHistory',ROOT/'src/shaders/gi_history.hlsl','cs_6_0','main'))
  charShade=out/'gi-char-shade.hlsl';charShade.write_text((ROOT/'src/shaders/gi_char_shade.hlsl').read_text().replace('"gi_evaluator_secondary.generated.hlsl"','"gi_auto_secondary.generated.hlsl"'))
  stages.append(('CharShade',charShade,'cs_6_0','main'))
 arrays=[];manifest={}
 for name,source,target,entry in stages:
- binary=out/('gi-auto-'+name.lower()+'.dxil');command=[a.dxc,'-T',target,'-HV','2018','-O3','-WX','-I',str(ROOT/'src/shaders')]+(['-D','GI_HALF_RES=1'] if a.half_res else [])+(['-D','GI_UNGUIDED=1'] if a.unguided else [])+(['-D','GI_RAY_TMIN=%.5ff'%a.tmin] if a.tmin else [])+(['-D','GI_RAY_CLAMP_MEDIAN=1'] if a.median else [])+(['-D','GI_RAY_CLAMP_TRIM=1'] if a.trim else [])+(['-D','GI_RESTIR=1'] if name in ('RestirLighting','Temporal','Spatial') else [])+(['-D','GI_RESTIR_SPATIAL=1'] if a.restir_spatial and name=='Temporal' else [])+(['-D','GI_RESTIR_LEAN=1'] if a.restir_lean and name in ('RestirLighting','Temporal','Spatial') else [])+[str(source),'-Fo',str(binary)]
+ binary=out/('gi-auto-'+name.lower()+'.dxil');command=[a.dxc,'-T',target,'-HV','2018','-O3','-WX','-I',str(ROOT/'src/shaders')]+(['-D','GI_HALF_RES=1'] if a.half_res else [])+(['-D','GI_UNGUIDED=1'] if a.unguided else [])+(['-D','GI_RAY_TMIN=%.5ff'%a.tmin] if a.tmin else [])+(['-D','GI_RAY_CLAMP_MEDIAN=1'] if a.median else [])+(['-D','GI_RAY_CLAMP_TRIM=1'] if a.trim else [])+(['-D','GI_PRECLEAN=1'] if name.startswith('Preclean') else [])+(['-D','GI_RESTIR=1'] if name in ('RestirLighting','Temporal','Spatial') else [])+(['-D','GI_RESTIR_SPATIAL=1'] if a.restir_spatial and name=='Temporal' else [])+(['-D','GI_RESTIR_LEAN=1'] if a.restir_lean and name in ('RestirLighting','Temporal','Spatial') else [])+[str(source),'-Fo',str(binary)]
  if entry:command+=['-E',entry]
  subprocess.run(command,check=True)
  if name=='Lighting' and a.r495:

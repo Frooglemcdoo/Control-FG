@@ -392,9 +392,14 @@ inline bool NativePost(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z)noex
  // R546 CHAR GI: needs a character mask written by RR within the last 250 ms.
  const bool overlay=char_gi::overlayFrame.load(std::memory_order_acquire)==gi_native_render_scope::current.frame&&gi_native_render_scope::current.frame!=0&&
   (char_gi::overlayWidth.load(std::memory_order_relaxed)+7u)/8u==x&&(char_gi::overlayHeight.load(std::memory_order_relaxed)+15u)/16u==y; // R552
+ // R555 GI PRE-CLEAN (ALL needs nothing else; CHARACTERS needs a fresh mask).
+ const unsigned pre=char_gi::preclean.load(std::memory_order_relaxed);
+ const bool maskFresh=char_gi::buffer.load(std::memory_order_acquire)!=0&&GetTickCount64()-char_gi::lastTick.load(std::memory_order_acquire)<250ull;
+ const bool preclean=pre==1u||(pre==2u&&maskFresh);
+ if(preclean){despeckle=false;history=false;} // pre-clean replaces them
  const bool charWanted=!overlay&&char_gi::mode.load(std::memory_order_relaxed)!=0u&&char_gi::buffer.load(std::memory_order_acquire)!=0&&
   GetTickCount64()-char_gi::lastTick.load(std::memory_order_acquire)<250ull;
- if((!despeckle&&!history&&!charWanted&&!overlay)||!list||z!=1||native_lighting::gi_compute_hooks::Muted())return false;
+ if((!despeckle&&!history&&!charWanted&&!overlay&&!preclean)||!list||z!=1||native_lighting::gi_compute_hooks::Muted())return false;
  UINT mode=0,modeBytes=sizeof(mode);
  if(FAILED(list->GetPrivateData(native_lighting::gi_evaluator::kMode,&modeBytes,&mode))||modeBytes!=sizeof(mode)||!mode)return false;
  gi_reuse::ComputeBindingSnapshot bindings;UINT64 ignored=0;
@@ -412,6 +417,24 @@ inline bool NativePost(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z)noex
   cmd->ResourceBarrier(1,&b);
   const auto n=++char_gi::overlayShaded;if(n<=4||n%600==0)Log("CHAR_OVERLAY_R552 shaded=%u rays=%u count=%llu groups=%ux%u",unsigned(shaded),k,n,x,y);
   ok=ok||shaded;
+ }
+ if(preclean&&bundle->precleanReady&&bundle->historyReady){
+  Microsoft::WRL::ComPtr<ID3D12Device> device;cmd->GetDevice(IID_PPV_ARGS(&device));
+  bool created=false;const auto historyAddress=bundle->History(device.Get(),x*8u,y*16u,&created);
+  if(created)Log("GI_HISTORY_R540 buffer width=%u height=%u bytes=%llu",x*8u,y*16u,gi_reuse::D3D12AutoPipelineBundle::HistoryBytes(x*8u,y*16u));
+  // CHARACTERS reads the mask; ALL still needs a valid address for the root slot.
+  const auto mask=char_gi::buffer.load(std::memory_order_acquire);
+  const auto maskAddress=mask?mask:historyAddress;
+  const UINT constants[5]={pre==2u?2u:1u,0u,0u,0u,0u};
+  bool d=false,h=false;
+  if(historyAddress&&maskAddress){
+   {native_lighting::gi_compute_hooks::Mute mute;d=bundle->precleanDespeckle.RecordOverlay(cmd.Get(),bindings,x,y,maskAddress,maskAddress,constants,false);}
+   cmd->ResourceBarrier(1,&b);
+   {native_lighting::gi_compute_hooks::Mute mute;h=bundle->precleanHistory.RecordOverlay(cmd.Get(),bindings,x,y,historyAddress,maskAddress,constants,false);}
+   cmd->ResourceBarrier(1,&b);
+  }
+  const auto n=++char_gi::precleaned;if(n<=4||n%600==0)Log("PRECLEAN_R555 recorded=%u despeckle=%u history=%u mode=%s count=%llu groups=%ux%u",unsigned(d&&h),unsigned(d),unsigned(h),pre==2u?"characters":"all",n,x,y);
+  ok=ok||(d&&h);
  }
  if(despeckle&&!history&&bundle->despeckleReady){ // history already caps speckles
   {native_lighting::gi_compute_hooks::Mute mute;ok=bundle->despeckle.RecordNative(cmd.Get(),bindings,x,y);}
