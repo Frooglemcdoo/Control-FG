@@ -85,7 +85,7 @@ static unsigned int RREvaluationEntry(unsigned int branch, ID3D12GraphicsCommand
         }
         // R546 CHAR GI: publish this frame's character mask for next frame's GI.
         // R547: no longer gated on the RR guides (R546 stopped after 4 frames).
-        if(char_gi::mode.load(std::memory_order_relaxed)){
+        if(char_gi::MaskWanted()){
             ID3D12Resource* character=RRDiffuseCharacterCurrent(in.frame,in.width,in.height);
             if(!character)CharGIMaskWhyMissing(in.frame,in.width,in.height,guides);
             CharGIMaskBeforeEvaluation(list,character,in.width,in.height,in.frame);

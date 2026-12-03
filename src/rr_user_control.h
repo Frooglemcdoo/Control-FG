@@ -131,7 +131,7 @@ inline unsigned long long RRUserPresetCreateGeneration() noexcept {return rrUser
 inline const wchar_t* RRUserPresetLabelW() noexcept {return L"F";}
 inline const char* RRUserPresetLabel() noexcept {return "F";}
 inline RRSkinMode RRUserSkinModeValue() noexcept {return static_cast<RRSkinMode>(rrUserSkinMode.load(std::memory_order_acquire));}
-inline bool RRUserSkinResponsivity() noexcept {return RRUserSkinModeValue()==RRSkinMode::Responsivity||rrUserJesseBlend.load(std::memory_order_relaxed)!=0||char_gi::mode.load(std::memory_order_relaxed)!=0;}
+inline bool RRUserSkinResponsivity() noexcept {return RRUserSkinModeValue()==RRSkinMode::Responsivity||rrUserJesseBlend.load(std::memory_order_relaxed)!=0||char_gi::MaskWanted();}
 inline void RRUserSetSkinMode(RRSkinMode mode) noexcept {rrUserSkinMode.store(static_cast<unsigned int>(mode),std::memory_order_release);}
 inline const char* RRUserSkinModeLabel() noexcept {return RRUserSkinResponsivity()?"responsivity":"off";}
 inline bool RRUserSharpnessOverrideEnabled() noexcept {return rrUserSharpnessOverride.load(std::memory_order_acquire);}

@@ -15,6 +15,23 @@ cbuffer Selection : register(b0,space19) {GIAutoSelection selection;}
 #include "gi_producer_packet.hlsl"
 #include "gi_motion_producer.hlsl"
 struct Payload {uint slice;};
+// R549 CHAR RAYS: shared CHAR GI buffer (header + 1-bit character mask from the
+// previous frame's RR pass). Header word 5 = rays on character pixels.
+ByteAddressBuffer charMask : register(t1, space19);
+bool GICharNear(uint2 pixel,uint words,uint w,uint h){
+ // Character pixel or within 3 px of one (covers last-frame mask lag). More rays
+ // on a few background pixels is harmless: same estimate, less noise.
+ const int R=3;const int x0=max(int(pixel.x)-R,0),x1=min(int(pixel.x)+R,int(w)-1);
+ [loop]for(int dy=-R;dy<=R;++dy){
+  const int yy=int(pixel.y)+dy;if(yy<0||yy>=int(h))continue;
+  [loop]for(int wi=x0/32;wi<=x1/32;++wi){
+   const int lo=max(x0,wi*32)-wi*32,hi=min(x1,wi*32+31)-wi*32;
+   const uint span=uint(hi-lo);const uint m=(span>=31u?0xffffffffu:((1u<<(span+1u))-1u))<<uint(lo);
+   if((charMask.Load((16u+uint(yy)*words+uint(wi))*4u)&m)!=0u)return true;
+  }
+ }
+ return false;
+}
 [shader("raygeneration")]
 void giAutoRaygen() {
  uint2 pixel=DispatchRaysIndex().xy;
@@ -45,11 +62,25 @@ void giAutoRaygen() {
   if((pixel.x&1u)!=(phase&1u)||(pixel.y&1u)!=(phase>>1u)){[loop]for(uint i=0;i<selection.rayCount;++i){materials[uint3(pixel,i)]=65534;GIStoreWeight(pixel,i,0);}return;}}
 #endif
  GIAutoTargets frozen=GISelectRegional(receiver.origin,receiver.normal,selection);GIAutoPrepared prepared=GIAutoPrepare(receiver.origin,frozen,selection);
- [loop]for(uint rayIndex=0;rayIndex<selection.rayCount;++rayIndex) {
+ // R549 CHAR RAYS: trace `traced` rays into slices 0..traced-1; their sample
+ // indices are a random rotation of the 10 strata (unbiased, stratified). The
+ // other slices are marked skipped (weight -1) and Lighting ignores them.
+ uint traced=selection.rayCount,rotation=0;
+ if(selection.rayCount==10u){
+  const uint4 hdr=charMask.Load4(0);const uint charRays=charMask.Load(20);
+  uint gw,gh;gbuffer.GetDimensions(gw,gh);
+  if(charRays>0u&&hdr.y==gw&&hdr.z==gh&&hdr.w==(gw+31u)/32u){
+   traced=GICharNear(pixel,hdr.w,gw,gh)?min(charRays,10u):1u;
+   rotation=GIProducerHash(pixel.x*0x9e3779b9u^pixel.y*0x85ebca6bu^selection.sampleFrame*0xc2b2ae35u)%10u;
+  }
+ }
+ [loop]for(uint slot=0;slot<selection.rayCount;++slot) {
+  if(slot>=traced){materials[uint3(launch,slot)]=65534;GIStoreWeight(pixel,slot,-1.0f);continue;}
+  const uint rayIndex=(slot+rotation)%selection.rayCount;
   GIAutoDraw draw=GIAutoSamplePrepared(pixel,system[69].z,0,rayIndex,receiver.normal,prepared,selection);
-  GIStoreWeight(pixel,rayIndex,draw.weight);
-  GIMotionProducerRay(pixel,rayIndex,draw.direction,draw.weight);
-  if(packet!=0xffffffff)producerPackets.Store4(packet+16*(rayIndex+1),asuint(float4(draw.direction,draw.weight)));
+  GIStoreWeight(pixel,slot,draw.weight);
+  GIMotionProducerRay(pixel,slot,draw.direction,draw.weight);
+  if(packet!=0xffffffff)producerPackets.Store4(packet+16*(slot+1),asuint(float4(draw.direction,draw.weight)));
   RayDesc ray;ray.Origin=receiver.origin;ray.Direction=draw.direction;ray.TMin=0;
 #ifdef GI_RAY_TMIN
   // Self-intersection guard. Probe 108864: beside the green desk lamp, 97.5% of
@@ -61,7 +92,7 @@ void giAutoRaygen() {
    ray.TMin=isfinite(giDepth)?clamp(GI_RAY_TMIN*giDepth,.02f,.08f):.02f;}
 #endif
   ray.TMax=asfloat(controls.x)*(.8f+.4f*draw.range);
-  Payload payload;payload.slice=0x80000000u|rayIndex;
+  Payload payload;payload.slice=0x80000000u|slot;
   // Mask zero executes the native miss shader. Evaluator gives this proposal
   // zero complete RGB weight, while preserving the native distance convention.
   TraceRay(scene,RAY_FLAG_NONE,draw.traceRay?1:0,0,2,0,ray,payload);

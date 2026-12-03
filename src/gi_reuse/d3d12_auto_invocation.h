@@ -10,6 +10,18 @@
 #include "../gi_auto_capture_control.h"
 #include "d3d12_auto_timing.h"
 namespace gi_reuse {
+// R549 CHAR RAYS: the raygen always gets a valid mask buffer. With no CHAR GI
+// buffer yet it gets a zeroed 256-byte stand-in (header mode/rays 0 = inactive).
+inline UINT64 CharMaskAddress(ID3D12Device* device)noexcept {
+ if(const auto a=char_gi::buffer.load(std::memory_order_acquire))return a;
+ static ID3D12Resource* zero=nullptr;
+ if(!zero&&device){
+  D3D12_HEAP_PROPERTIES hp{};hp.Type=D3D12_HEAP_TYPE_DEFAULT;hp.CreationNodeMask=hp.VisibleNodeMask=1;
+  D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;d.Width=256;d.Height=1;d.DepthOrArraySize=1;d.MipLevels=1;d.SampleDesc.Count=1;d.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+  if(FAILED(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&d,D3D12_RESOURCE_STATE_COMMON,nullptr,IID_PPV_ARGS(&zero))))zero=nullptr;
+ }
+ return zero?zero->GetGPUVirtualAddress():0;
+}
 struct GIAutoPublishedTarget {
  Microsoft::WRL::ComPtr<ID3D12Resource> buffer;
  UINT frame=0,epoch=0;
@@ -87,7 +99,10 @@ public:
 #endif
   if(!training)hr=Buffer(device,UINT64(capacity)*GIAutoTrainingStride+pixelBytes+weightBytes+pairBytes+motionBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true,training);if(FAILED(hr))return hr;
   const UINT captureControl[]={w,h,(GIAuditStepControl(step,roiX)|(sceneAudit?8388608u:0u)|(textureMipOne?16777216u:0u)|(motionBytes?gi_motion::ControlBit:0u)),GIAuditCapacityControl(capacity,roiY,capturePixels)};
-  hr=reusedScratch?record.RewriteRetired(device,state,target,training->GetGPUVirtualAddress(),captureControl):record.Initialize(device,state,target,training->GetGPUVirtualAddress(),captureControl);if(FAILED(hr))return hr;
+  const UINT64 charMask=CharMaskAddress(device);
+  if(char_gi::rays.load(std::memory_order_relaxed)){static std::atomic<unsigned long long> n{0};const auto c=++n;
+   if(c<=4||c%600==0)Log("CHAR_RAYS_R549 rays=%u count=%llu ray_count=%u mask=%u",char_gi::rays.load(),c,rayCount,unsigned(char_gi::buffer.load()!=0));}
+  hr=reusedScratch?record.RewriteRetired(device,state,target,training->GetGPUVirtualAddress(),captureControl,charMask):record.Initialize(device,state,target,training->GetGPUVirtualAddress(),captureControl,charMask);if(FAILED(hr))return hr;
   if(!cells)hr=Buffer(device,(4096*GIAutoCellStride+UINT64(capacity)*GIAutoLinkStride),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true,cells);if(FAILED(hr))return hr;
   hr=Buffer(device,GIAutoPublicationBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true,output.buffer);if(FAILED(hr))return hr;
   if(captureTargets){hr=Buffer(device,2*GIAutoPublicationBytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,false,audit);if(FAILED(hr))return hr;}

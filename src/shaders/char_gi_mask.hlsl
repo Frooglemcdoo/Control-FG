@@ -4,14 +4,14 @@
 // word, so no clear or atomics are needed.
 Texture2D<float4> CharacterCoverage : register(t0);
 RWByteAddressBuffer CharGI : register(u0);
-cbuffer Params : register(b0) { uint width; uint height; uint wordsPerRow; uint mode; uint frame; uint valid; };
+cbuffer Params : register(b0) { uint width; uint height; uint wordsPerRow; uint mode; uint frame; uint valid; uint charRays; };
 [numthreads(64,1,1)]
 void BuildMask(uint3 id : SV_DispatchThreadID)
 {
     if (id.x == 0u && id.y == 0u)
     {
         CharGI.Store4(0u, uint4(valid != 0u ? mode : 0u, width, height, wordsPerRow));
-        CharGI.Store(16u, frame);
+        CharGI.Store3(16u, uint3(frame, charRays, valid));
     }
     if (id.x >= wordsPerRow || id.y >= height) return;
     uint bits = 0u;

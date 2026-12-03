@@ -87,7 +87,19 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
  float3 weightedSum=0;bool valid=true;
  float3 rawSum=0,peakPosition=0;float rawPeak=0,weightedPeak=0,peakWeight=0;
  uint peakMaterial=65534,peakRay=0,covered=0,peakFlags=0;
+ uint tracedCount=0;
  [loop]for(uint slice=0;slice<selection.rayCount;++slice) {
+  // R549 CHAR RAYS: slices the raygen skipped carry weight -1; not counted.
+  if(GIReadWeight(id.xy,slice)<0){
+#ifdef GI_RAY_CLAMP
+   gRayC[slice]=0;
+#endif
+#ifdef GI_RESTIR
+   if(slice<4u){gRsLo[slice]=0;gRsW[slice]=0;gRsMat[slice]=65534u;gRsFactor[slice]=1;gRsPos[slice]=0;gRsN[slice]=float3(0,0,1);gRsUV[slice]=0;}
+#endif
+   continue;
+  }
+  ++tracedCount;
   int4 address=int4(gHitPixel,slice,0);GISecondaryInput hit;
   hit.material=g_tMaterialId.Load(address).x;
   hit.positionUV=asuint(g_tPosition_TexcoordY.Load(address));hit.normalUV=asuint(g_tNormal_TexcoordX.Load(address));
@@ -173,7 +185,9 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
 #endif
  }
  if(bestTraining.valid)key=GIMakeWorldGuideKey(GIFrozenPoint(source.origin*.125f),GIFrozenPoint(source.normal));
- float3 radiance=weightedSum/float(selection.rayCount);
+ const float rayDivisor=float(max(tracedCount,1u));
+ valid=valid&&tracedCount>0u;
+ float3 radiance=weightedSum/rayDivisor;
  // Never replace a weighted result with an unweighted guided average.
  if(!valid||!all(isfinite(radiance))){GIAutoAuditWrite(auditIndex,rawSum/float(selection.rayCount),rawPeak/float(selection.rayCount),radiance,weightedPeak/float(selection.rayCount),peakPosition,peakWeight,peakMaterial,1|(alpha>0?2:0),peakRay,covered);g_rwtDiffuseGIColorTarget[id.xy]=0;g_rwtHitInfo[id.xy]=65504;return;}
  float4 fade=asfloat(giCB1[17]);float nearEdge=fade.x-fade.y;
@@ -183,7 +197,7 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
  GIRedWrite(auditIndex,redA,redB,scale,selection.rayCount);
  GIRedTermsWrite(auditIndex,redTerms,selection.rayCount);
  #ifdef GI_RAY_CLAMP
- gRayScale=scale/float(selection.rayCount);gRayCount=selection.rayCount;
+ gRayScale=scale/rayDivisor;gRayCount=selection.rayCount;
  gRayLevel=GIRayMaxChannel(scale*radiance);gRayPending=true;
 #ifdef GI_RESTIR
  gRsOrigin=source.origin;gRsNormal=normalize(source.normal);gRsDepth=depth;gRsScale=throughput*scale;
@@ -192,9 +206,9 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
  g_rwtDiffuseGIColorTarget[id.xy]=float4(scale*radiance,1);
  #endif
  #ifdef GI_HALF_RES
- gHalfHit=asfloat(receiver.r5.w)/float(selection.rayCount);
+ gHalfHit=asfloat(receiver.r5.w)/rayDivisor;
  #endif
- g_rwtHitInfo[id.xy]=asfloat(receiver.r5.w)/float(selection.rayCount);
+ g_rwtHitInfo[id.xy]=asfloat(receiver.r5.w)/rayDivisor;
 }
 
 // Each 8x16 dispatch group contains two independent, aligned 8x8 blocks.

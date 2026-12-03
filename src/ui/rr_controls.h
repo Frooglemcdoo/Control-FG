@@ -35,6 +35,7 @@ inline void Refresh(HWND panel) noexcept {
  {static const wchar_t* const modes[]={L"CHAR GI: FULL",L"CHAR GI: SMOOTH",L"CHAR GI: OFF"};
   SetWindowTextW(GetDlgItem(panel,14),modes[char_gi::mode.load()%3u]);}
  SetWindowTextW(GetDlgItem(panel,15),control_rr::rrUserHairMask.load()?L"HAIR RR MASK: ON":L"HAIR RR MASK: OFF");
+ {const unsigned r=char_gi::rays.load();wchar_t text[32];if(r)swprintf_s(text,L"CHAR RAYS: %u",r);else wcscpy_s(text,L"CHAR RAYS: OFF");SetWindowTextW(GetDlgItem(panel,16),text);}
  SetWindowTextW(GetDlgItem(panel,12),gi_auto_capture::history.load()?L"GI HISTORY: ON":L"GI HISTORY: OFF");
  SetWindowTextW(GetDlgItem(panel,10),gi_auto_capture::halfRes.load()?L"GI RES: HALF (1/4 RAYS)":L"GI RES: FULL");
  SetWindowTextW(GetDlgItem(panel,5),control_rr_capture_ui::Busy()?L"CAPTURE: RECORDING":L"CAPTURE MOTION");
@@ -75,7 +76,7 @@ inline void Capture(HWND panel) noexcept {
 inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp) noexcept {
  if(message==WM_CREATE){
   CreateWindowW(L"STATIC",L"CONTROLTOH R495 - CAPTURE FIX 1",WS_CHILD|WS_VISIBLE,12,10,396,22,window,nullptr,selfModule,nullptr);
-  for(int i=1;i<=15;++i){auto b=CreateWindowW(L"BUTTON",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,12+((i-1)%2)*200,40+((i-1)/2)*42,192,34,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(i)),selfModule,nullptr);SendMessageW(b,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);}
+  for(int i=1;i<=16;++i){auto b=CreateWindowW(L"BUTTON",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,12+((i-1)%2)*200,40+((i-1)/2)*42,192,34,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(i)),selfModule,nullptr);SendMessageW(b,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);}
   CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,382,396,24,window,reinterpret_cast<HMENU>(19),selfModule,nullptr);
   CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,410,396,36,window,reinterpret_cast<HMENU>(20),selfModule,nullptr);
   Refresh(window);return 0;
@@ -96,6 +97,8 @@ inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp)
    gi_auto_dispatch::autoRays.store(next==0u);
    gi_auto_dispatch::rayOverride.store(next,std::memory_order_relaxed);
    Log("GI_RAYS_PANEL_R532 mode=%s rays=%u",next?"fixed":"auto",gi_auto_dispatch::LaunchRays());}
+  else if(id==16){static const unsigned cycle[]={0u,2u,4u,8u,10u};const unsigned cur=char_gi::rays.load();unsigned i=0;while(i<5&&cycle[i]!=cur)++i;
+   const unsigned next=cycle[(i+1)%5];char_gi::rays.store(next);Log("CHAR_RAYS_MODE_R549 rays=%u",next);}
   else if(id==15){const unsigned next=control_rr::rrUserHairMask.load()?0u:1u;control_rr::rrUserHairMask.store(next);Log("HAIR_RR_MASK_R547 enabled=%u",next);}
   else if(id==14){const unsigned next=(char_gi::mode.load()+1u)%3u;char_gi::mode.store(next);Log("CHAR_GI_MODE_R546 mode=%u label=%s",next,next==0?"full":next==1?"smooth":"off");}
   else if(id==13){const unsigned next=(gi_auto_capture::nativeFix.load()+1u)%gi_auto_capture::kNativeFixes;gi_auto_capture::nativeFix.store(next);Log("GI_NATIVE_FIX_R541 mode=%u",next);}

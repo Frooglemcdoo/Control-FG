@@ -10,7 +10,7 @@
 static bool RRCharacterMaskKind(std::uint8_t kind) noexcept {
     using A=control_rr_albedo::MaterialAdmission;
     if(kind==static_cast<std::uint8_t>(A::Character))return true;
-    return char_gi::mode.load(std::memory_order_relaxed)!=0&&(kind==static_cast<std::uint8_t>(A::Cloth)||kind==static_cast<std::uint8_t>(A::Hair)||kind==static_cast<std::uint8_t>(A::Eye));
+    return char_gi::MaskWanted()&&(kind==static_cast<std::uint8_t>(A::Cloth)||kind==static_cast<std::uint8_t>(A::Hair)||kind==static_cast<std::uint8_t>(A::Eye));
 }
 // Recurring native albedo replay. CPU draw data lives only through its join.
 // Targets resize only after native CPU join and post-Present GPU retirement.

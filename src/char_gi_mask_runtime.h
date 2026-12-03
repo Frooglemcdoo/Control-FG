@@ -21,7 +21,7 @@ static CharGIMaskOwner* CharGIMaskCreate(ID3D12Device* device,UINT width,UINT he
  D3D12_ROOT_PARAMETER parameters[3]{};
  parameters[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;parameters[0].DescriptorTable.NumDescriptorRanges=1;parameters[0].DescriptorTable.pDescriptorRanges=&range;
  parameters[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV;parameters[1].Descriptor.ShaderRegister=0;
- parameters[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;parameters[2].Constants.ShaderRegister=0;parameters[2].Constants.Num32BitValues=6;
+ parameters[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;parameters[2].Constants.ShaderRegister=0;parameters[2].Constants.Num32BitValues=7;
  D3D12_ROOT_SIGNATURE_DESC rd{};rd.NumParameters=3;rd.pParameters=parameters;
  auto serialize=reinterpret_cast<D3D12SerializeRootSignatureDynamicFn>(GetProcAddress(GetModuleHandleW(L"d3d12.dll"),"D3D12SerializeRootSignature"));
  ID3DBlob* blob=nullptr;ID3DBlob* errors=nullptr;
@@ -50,7 +50,7 @@ static CharGIMaskOwner* CharGIMaskCreate(ID3D12Device* device,UINT width,UINT he
 // and the header mode is 0, so the GI passes leave every pixel alone.
 static void CharGIMaskBeforeEvaluation(ID3D12GraphicsCommandList* list,ID3D12Resource* character,UINT width,UINT height,unsigned long long frame) noexcept {
  const unsigned mode=char_gi::mode.load(std::memory_order_relaxed);
- if(!mode||!list||width<64||height<64||width>16384||height>16384)return;
+ if(!char_gi::MaskWanted()||!list||width<64||height<64||width>16384||height>16384)return;
  if(character){const auto d=character->GetDesc();if(d.Width!=width||d.Height!=height||d.Format!=DXGI_FORMAT_R16G16B16A16_FLOAT)character=nullptr;}
  ID3D12Device* device=nullptr;if(FAILED(list->GetDevice(IID_PPV_ARGS(&device)))||!device)return;
  CharGIMaskOwner* c=nullptr;
@@ -71,8 +71,8 @@ static void CharGIMaskBeforeEvaluation(ID3D12GraphicsCommandList* list,ID3D12Res
   list->SetComputeRootDescriptorTable(0,c->heap->GetGPUDescriptorHandleForHeapStart());
   list->SetComputeRootUnorderedAccessView(1,c->buffer->GetGPUVirtualAddress());
   const UINT words=(width+31)/32;
-  const UINT constants[6]={width,height,words,mode,UINT(frame),character?1u:0u};
-  list->SetComputeRoot32BitConstants(2,6,constants,0);
+  const UINT constants[7]={width,height,words,mode,UINT(frame),character?1u:0u,char_gi::rays.load(std::memory_order_relaxed)};
+  list->SetComputeRoot32BitConstants(2,7,constants,0);
   list->Dispatch((words+63)/64,height,1);
   D3D12_RESOURCE_BARRIER u{};u.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;u.UAV.pResource=c->buffer;list->ResourceBarrier(1,&u);
   if(character){std::swap(b.Transition.StateBefore,b.Transition.StateAfter);list->ResourceBarrier(1,&b);}
@@ -80,7 +80,7 @@ static void CharGIMaskBeforeEvaluation(ID3D12GraphicsCommandList* list,ID3D12Res
   char_gi::lastTick.store(GetTickCount64(),std::memory_order_release);
   if(!character){const auto n=++charGIMaskEmpty;if(n<=4||n%600==0)Log("CHAR_GI_MASK_EMPTY frame=%llu count=%llu reason=no_character_coverage",frame,n);}
   const auto n=++charGIMaskDispatches;
-  if(n<=4||n%600==0)Log("CHAR_GI_MASK_DISPATCH frame=%llu count=%llu mode=%u coverage=%u width=%u height=%u",frame,n,mode,unsigned(character!=nullptr),width,height);
+  if(n<=4||n%600==0)Log("CHAR_GI_MASK_DISPATCH frame=%llu count=%llu mode=%u char_rays=%u coverage=%u width=%u height=%u",frame,n,mode,char_gi::rays.load(),unsigned(character!=nullptr),width,height);
  } __except(EXCEPTION_EXECUTE_HANDLER){
   Log("CHAR_GI_MASK_FAILED frame=%llu exception=0x%08lX rr_continues=1",frame,GetExceptionCode());
  }

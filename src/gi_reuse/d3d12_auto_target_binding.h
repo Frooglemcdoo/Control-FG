@@ -40,16 +40,18 @@ public:
  }
  static auto RaygenParameters() noexcept {
 #ifdef CONTROL_GI_REGIONAL
-  std::array<D3D12_ROOT_PARAMETER,4> p{};const auto base=Parameters();p[0]=base[0];p[1]=base[1];
+  std::array<D3D12_ROOT_PARAMETER,5> p{};const auto base=Parameters();p[0]=base[0];p[1]=base[1];
   p[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV;p[2].Descriptor={0,RegisterSpace};
-  p[3].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;p[3].Constants={1,RegisterSpace,4};return p;
+  p[3].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;p[3].Constants={1,RegisterSpace,4};
+  // R549 CHAR RAYS: character mask (shared CHAR GI buffer), t1 space19, record bytes 88..95.
+  p[4].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV;p[4].Descriptor={1,RegisterSpace};return p;
 #else
   return Parameters();
 #endif
  }
  // Upload/record ownership belongs to the invocation, not this CPU byte array.
  // Identifier MUST come from the same augmented state object being dispatched.
- bool EncodeRaygen(const void* identifier,std::array<unsigned char,RecordBytes>& record,UINT64 captureAddress=0,const UINT* controls=nullptr)const noexcept {
+ bool EncodeRaygen(const void* identifier,std::array<unsigned char,RecordBytes>& record,UINT64 captureAddress=0,const UINT* controls=nullptr,UINT64 charMask=0)const noexcept {
   record={};if(!targets_.resource||!identifier)return false;
   std::memcpy(record.data(),identifier,D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES);
   std::memcpy(record.data()+32,&targets_.address,8);
@@ -57,8 +59,9 @@ public:
 #ifdef CONTROL_GI_REGIONAL
   // Root descriptors align to 8 bytes after the five DWORD constants.
   std::memcpy(record.data()+64,&captureAddress,8);if(controls)std::memcpy(record.data()+72,controls,16);
+  std::memcpy(record.data()+88,&charMask,8);
 #else
-  (void)captureAddress;(void)controls;
+  (void)captureAddress;(void)controls;(void)charMask;
 #endif
   return true;
  }
