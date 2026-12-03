@@ -3,6 +3,64 @@ StructuredBuffer<GIRegionalTraining> records:register(t0);
 globallycoherent RWStructuredBuffer<GIRegionalCell> cells:register(u0);
 RWStructuredBuffer<GIRegionalTarget> published:register(u1);
 cbuffer Controls:register(b0){uint recordCount,capacity,frame,version;}
+// R561 STABLE GUIDE: the table the rays used this frame (previous build).
+StructuredBuffer<GIRegionalTarget> prior:register(t1);
+static const float kGuideKeep=0.97f; // unseen bright spot fades over ~2 s
+static const uint kGuideDrop=4u;
+float3 GuideCenter(GIAutoBound b){return float3(b.center.x,b.center.y,b.center.z);}
+bool GuideNear(GIAutoBound a,GIAutoBound b){const float3 d=GuideCenter(a)-GuideCenter(b);const float r=1.5f*max(a.radius,b.radius);return dot(d,d)<=r*r;}
+GIAutoBound GuideBlend(GIAutoBound o,GIAutoBound n){
+ GIAutoBound r;const float3 c=lerp(GuideCenter(o),GuideCenter(n),0.1f);
+ r.center.x=c.x;r.center.y=c.y;r.center.z=c.z;r.radius=lerp(o.radius,n.radius,0.1f);return r;
+}
+bool GuideAlive(GIRegionalTarget t){
+ return t.targets.schema==0x41544731u&&t.targets.version==version&&t.targets.validMask>0&&t.targets.validMask<=3&&t.receiver.valid==1&&
+  GIFinitePoint(t.targets.bounds[0].center)&&GIFinitePoint(t.targets.bounds[1].center);
+}
+void GuideClear(inout GIRegionalTarget t,uint r){t.targets.validMask&=~(1u<<r);t.targets.bounds[r]=(GIAutoBound)0;t.targets.counts[r]=0;t.targets.scores[r]=0;}
+void GuideCompact(inout GIRegionalTarget t){
+ if(!(t.targets.validMask&1u)&&(t.targets.validMask&2u)){
+  t.targets.bounds[0]=t.targets.bounds[1];t.targets.counts[0]=t.targets.counts[1];t.targets.scores[0]=t.targets.scores[1];
+  GuideClear(t,1);t.targets.validMask|=1u;
+ }
+ if((t.targets.validMask&3u)==3u&&t.targets.scores[1]>t.targets.scores[0]){
+  const GIAutoBound b=t.targets.bounds[0];const uint c=t.targets.counts[0],s=t.targets.scores[0];
+  t.targets.bounds[0]=t.targets.bounds[1];t.targets.counts[0]=t.targets.counts[1];t.targets.scores[0]=t.targets.scores[1];
+  t.targets.bounds[1]=b;t.targets.counts[1]=c;t.targets.scores[1]=s;
+ }
+}
+// Merge last table's entry for this slot with this frame's evidence. Only ray
+// aiming changes; radiance is never reused, so the estimate stays unbiased.
+GIRegionalTarget GuideStabilize(GIRegionalTarget old,GIRegionalTarget fresh){
+ const bool hasFresh=fresh.targets.validMask!=0;
+ if(!GuideAlive(old))return fresh;
+ GIRegionalTarget keep=old;keep.targets.frame=frame;
+ [unroll]for(uint r=0;r<2;++r)if(keep.targets.validMask&(1u<<r)){
+  const uint s=uint(float(keep.targets.scores[r])*kGuideKeep);
+  if(s<kGuideDrop)GuideClear(keep,r);else keep.targets.scores[r]=s;
+ }
+ GuideCompact(keep);
+ if(keep.targets.validMask==0)return hasFresh?fresh:(GIRegionalTarget)0;
+ if(!hasFresh)return keep;
+ if(!GIWorldGuideKeysMatch(old.receiver,fresh.receiver))return fresh.targets.scores[0]>=keep.targets.scores[0]?fresh:keep;
+ [unroll]for(uint f=0;f<2;++f)if(fresh.targets.validMask&(1u<<f)){
+  const GIAutoBound nb=fresh.targets.bounds[f];const uint ns=fresh.targets.scores[f],nc=fresh.targets.counts[f];
+  bool matched=false;
+  [unroll]for(uint k=0;k<2;++k)if(!matched&&(keep.targets.validMask&(1u<<k))&&GuideNear(keep.targets.bounds[k],nb)){
+   keep.targets.bounds[k]=GuideBlend(keep.targets.bounds[k],nb);
+   keep.targets.scores[k]=max(keep.targets.scores[k],ns);keep.targets.counts[k]=min(keep.targets.counts[k]+nc,65535u);matched=true;
+  }
+  if(!matched){
+   uint slot=2u;
+   if(!(keep.targets.validMask&1u))slot=0u;else if(!(keep.targets.validMask&2u))slot=1u;
+   else{const uint weak=keep.targets.scores[0]<keep.targets.scores[1]?0u:1u;if(ns>2u*keep.targets.scores[weak])slot=weak;}
+   if(slot<2u){keep.targets.bounds[slot]=nb;keep.targets.scores[slot]=ns;keep.targets.counts[slot]=max(nc,1u);keep.targets.validMask|=1u<<slot;}
+  }
+ }
+ GuideCompact(keep);
+ keep.receiver=fresh.receiver;keep.targets.schema=0x41544731u;keep.targets.version=version;keep.targets.frame=frame;
+ return keep;
+}
 bool Valid(GIRegionalTraining r){
  return recordCount<=65535&&capacity>0&&capacity<=65536&&frame>0&&version>0&&
  r.receiver.valid==1&&r.receiver.normal<=7&&r.version==version&&
@@ -95,5 +153,5 @@ uint Find(GIWorldGuideKey receiver){
    outValue.targets.validMask|=1u<<rank;
   }
  }
- published[id.x]=outValue;
+ published[id.x]=GuideStabilize(prior[id.x],outValue);
 }

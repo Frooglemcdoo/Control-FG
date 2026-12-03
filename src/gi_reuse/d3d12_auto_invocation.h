@@ -57,6 +57,7 @@ public:
  UINT64 pairBytes=0,weightBytes=0,pixelBytes=0,auditOrdinal=0,captureRequest=0;
  UINT roiX=0,roiY=0;
  GIAutoPublishedTarget output;
+ Microsoft::WRL::ComPtr<ID3D12Resource> priorTargets; // R561: table the rays use; merged into output
  UINT width=0,height=0,step=0,capacity=0;
  bool shaded=false,reusedScratch=false,producerPrepared=false;
  Ptr<ID3D12Device> ownerDevice;
@@ -79,6 +80,7 @@ public:
    std::memset(mapped,0,GIAutoPublicationBytes);const D3D12_RANGE written{0,GIAutoPublicationBytes};selected.buffer->Unmap(0,&written);
   }
   if(!target.Initialize(selected.buffer.Get(),{epoch,selected.frame,rayCount,rayCount==10?.2f:.25f,frame}))return E_INVALIDARG;
+  priorTargets=selected.buffer;
   if(recycled&&!capturePixels&&recycled->device.Get()==device&&recycled->width==w&&recycled->height==h&&recycled->rays==rayCount){
    training=std::move(recycled->training);cells=std::move(recycled->cells);record=std::move(recycled->record);reusedScratch=true;
   }
@@ -262,7 +264,7 @@ public:
   D3D12_RESOURCE_BARRIER barrier{};barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
   barrier.Transition={training.Get(),D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE};list->ResourceBarrier(1,&barrier);
   timing.Mark(list,4);
-  shaded=pipelines->builder.Record(list,training.Get(),capacity,cells.Get(),output.buffer.Get(),4096,output.frame,output.epoch,.5f,512,1,bindings);
+  shaded=pipelines->builder.Record(list,training.Get(),capacity,cells.Get(),output.buffer.Get(),4096,output.frame,output.epoch,.5f,512,1,bindings,priorTargets.Get());
   timing.Mark(list,5);timing.Resolve(list,2,restirTimed?6:4);
   if(shaded&&audit){
    barrier.Transition={output.buffer.Get(),D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE};list->ResourceBarrier(1,&barrier);

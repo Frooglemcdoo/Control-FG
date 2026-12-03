@@ -22,11 +22,12 @@ public:
  HRESULT Initialize(ID3D12Device* device,const std::array<D3D12_SHADER_BYTECODE,5>& shaders)noexcept {
   if(root_||!device)return E_INVALIDARG;
   for(const auto& shader:shaders)if(!shader.pShaderBytecode||!shader.BytecodeLength)return E_INVALIDARG;
-  D3D12_ROOT_PARAMETER p[4]{};
+  D3D12_ROOT_PARAMETER p[5]{};
   p[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV;p[0].Descriptor={0,0};
   p[1].ParameterType=p[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV;p[1].Descriptor={0,0};p[2].Descriptor={1,0};
   p[3].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;p[3].Constants={0,0,8};
-  D3D12_ROOT_SIGNATURE_DESC rd{4,p,0,nullptr,D3D12_ROOT_SIGNATURE_FLAG_NONE};
+  p[4].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV;p[4].Descriptor={1,0}; // R561: prior table
+  D3D12_ROOT_SIGNATURE_DESC rd{5,p,0,nullptr,D3D12_ROOT_SIGNATURE_FLAG_NONE};
   Microsoft::WRL::ComPtr<ID3DBlob> blob,error;
   auto hr=D3D12SerializeRootSignature(&rd,D3D_ROOT_SIGNATURE_VERSION_1,&blob,&error);if(FAILED(hr))return hr;
   Microsoft::WRL::ComPtr<ID3D12RootSignature> root;
@@ -41,10 +42,10 @@ public:
  // injected observers. All admission checks precede the first recorded command.
  bool Record(ID3D12GraphicsCommandList4* list,ID3D12Resource* training,UINT count,
              ID3D12Resource* cells,ID3D12Resource* frozen,UINT slots,UINT frame,UINT epoch,float cellSize,float scoreScale,UINT minimumCount,
-             const ComputeBindingSnapshot& restore)const noexcept {
+             const ComputeBindingSnapshot& restore,ID3D12Resource* prior)const noexcept {
   if(!root_||!list||!restore.Ready()||count>65535||slots<64||slots>4096||!frame||!epoch||
      !std::isfinite(cellSize)||cellSize<.01f||cellSize>100||!std::isfinite(scoreScale)||scoreScale<=0||scoreScale>65535||!minimumCount||minimumCount>65535||
-     training==cells||training==frozen||cells==frozen||
+     training==cells||training==frozen||cells==frozen||!prior||prior==frozen||!prior->GetGPUVirtualAddress()||prior->GetDesc().Width<UINT64(slots)*sizeof(GIRegionalTarget)||
      !Buffer(training,UINT64(count?count:1)*sizeof(GIRegionalTraining),false)||
      !Buffer(cells,(UINT64(slots)*(1+GIRegionalStripes)+count)*sizeof(GIRegionalCell),true)||!Buffer(frozen,UINT64(slots)*sizeof(GIRegionalTarget),true)||
      (list->GetType()!=D3D12_COMMAND_LIST_TYPE_DIRECT&&list->GetType()!=D3D12_COMMAND_LIST_TYPE_COMPUTE))return false;
@@ -52,6 +53,7 @@ public:
   list->SetComputeRootShaderResourceView(0,training->GetGPUVirtualAddress());
   list->SetComputeRootUnorderedAccessView(1,cells->GetGPUVirtualAddress());
   list->SetComputeRootUnorderedAccessView(2,frozen->GetGPUVirtualAddress());
+  list->SetComputeRootShaderResourceView(4,prior->GetGPUVirtualAddress());
   UINT control[]={count,slots,frame,epoch,0,0,minimumCount,0};
   std::memcpy(&control[4],&cellSize,4);std::memcpy(&control[5],&scoreScale,4);list->SetComputeRoot32BitConstants(3,8,control,0);
   for(UINT i=0;i<5;++i){
