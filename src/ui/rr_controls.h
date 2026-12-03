@@ -32,8 +32,8 @@ inline void Refresh(HWND panel) noexcept {
   SetWindowTextW(GetDlgItem(panel,11),names[gi_auto_capture::giMode.load()%gi_auto_capture::kGIModes]);}
  {static const wchar_t* const fixes[]={L"NATIVE GI FIX: OFF",L"NATIVE GI FIX: DESPECKLE",L"NATIVE GI FIX: +HISTORY"};
   SetWindowTextW(GetDlgItem(panel,13),fixes[gi_auto_capture::nativeFix.load()%gi_auto_capture::kNativeFixes]);}
- {static const wchar_t* const modes[]={L"CHAR GI: FULL",L"CHAR GI: SMOOTH",L"CHAR GI: OFF"};
-  SetWindowTextW(GetDlgItem(panel,14),modes[char_gi::mode.load()%3u]);}
+ {static const wchar_t* const modes[]={L"CHAR GI: FULL",L"CHAR GI: SMOOTH",L"CHAR GI: OFF",L"CHAR GI: CLAMP 6x",L"CHAR GI: CLAMP 3x"};
+  SetWindowTextW(GetDlgItem(panel,14),modes[char_gi::mode.load()%5u]);}
  SetWindowTextW(GetDlgItem(panel,15),control_rr::rrUserHairMask.load()?L"HAIR RR MASK: ON":L"HAIR RR MASK: OFF");
  {const unsigned r=char_gi::rays.load();wchar_t text[32];if(r)swprintf_s(text,L"CHAR RAYS: %u",r);else wcscpy_s(text,L"CHAR RAYS: OFF");SetWindowTextW(GetDlgItem(panel,16),text);}
  SetWindowTextW(GetDlgItem(panel,12),gi_auto_capture::history.load()?L"GI HISTORY: ON":L"GI HISTORY: OFF");
@@ -100,7 +100,7 @@ inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp)
   else if(id==16){static const unsigned cycle[]={0u,2u,4u,8u,10u};const unsigned cur=char_gi::rays.load();unsigned i=0;while(i<5&&cycle[i]!=cur)++i;
    const unsigned next=cycle[(i+1)%5];char_gi::rays.store(next);Log("CHAR_RAYS_MODE_R549 rays=%u",next);}
   else if(id==15){const unsigned next=control_rr::rrUserHairMask.load()?0u:1u;control_rr::rrUserHairMask.store(next);Log("HAIR_RR_MASK_R547 enabled=%u",next);}
-  else if(id==14){const unsigned next=(char_gi::mode.load()+1u)%3u;char_gi::mode.store(next);Log("CHAR_GI_MODE_R546 mode=%u label=%s",next,next==0?"full":next==1?"smooth":"off");}
+  else if(id==14){static const char* const labels[]={"full","smooth","off","clamp6","clamp3"};const unsigned next=(char_gi::mode.load()+1u)%5u;char_gi::mode.store(next);Log("CHAR_GI_MODE_R546 mode=%u label=%s",next,labels[next]);}
   else if(id==13){const unsigned next=(gi_auto_capture::nativeFix.load()+1u)%gi_auto_capture::kNativeFixes;gi_auto_capture::nativeFix.store(next);Log("GI_NATIVE_FIX_R541 mode=%u",next);}
   else if(id==12){const bool next=!gi_auto_capture::history.load();gi_auto_capture::history.store(next);Log("GI_HISTORY_R540 enabled=%u",unsigned(next));}
   else if(id==11){const unsigned next=(gi_auto_capture::giMode.load()+1u)%gi_auto_capture::kGIModes;

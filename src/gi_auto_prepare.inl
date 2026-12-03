@@ -43,6 +43,7 @@ inline void Observe(ID3D12Device* device,const D3D12_COMPUTE_PIPELINE_STATE_DESC
    const HRESULT th=bundle->history.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kHistory,sizeof(gi_auto_shader::kHistory)},false,true);
    HRESULT ch=bundle->charTile.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kCharTile,sizeof(gi_auto_shader::kCharTile)},false,true);
    if(SUCCEEDED(ch))ch=bundle->charApply.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kCharApply,sizeof(gi_auto_shader::kCharApply)},false,true);
+   if(SUCCEEDED(ch))ch=bundle->charClamp.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kCharClamp,sizeof(gi_auto_shader::kCharClamp)},false,true);
    bundle->charGIReady=SUCCEEDED(ch);Log("CHAR_GI_R546 ready=%u hr=0x%08lX",unsigned(bundle->charGIReady),static_cast<unsigned long>(ch));
    bundle->historyReady=SUCCEEDED(th);Log("GI_HISTORY_R540 ready=%u hr=0x%08lX",unsigned(bundle->historyReady),static_cast<unsigned long>(th));Log("GI_DESPECKLE_R538 ready=%u hr=0x%08lX",unsigned(bundle->despeckleReady),static_cast<unsigned long>(dh));
    Log("GI_RESTIR ready=%u hr=0x%08lX",unsigned(bundle->restirReady),static_cast<unsigned long>(rh));

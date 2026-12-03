@@ -226,9 +226,13 @@ public:
      char_gi::buffer.load(std::memory_order_acquire)&&GetTickCount64()-char_gi::lastTick.load(std::memory_order_acquire)<250ull){
    const auto address=char_gi::buffer.load(std::memory_order_acquire);
    D3D12_RESOURCE_BARRIER all{};all.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;all.UAV.pResource=nullptr;list->ResourceBarrier(1,&all);
-   bool ok=pipelines->charTile.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,address);
+   bool ok=false;
+   if(char_gi::mode.load(std::memory_order_relaxed)>=3u)ok=pipelines->charClamp.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,address);
+   else{
+   ok=pipelines->charTile.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,address);
    list->ResourceBarrier(1,&all);
    if(ok)ok=pipelines->charApply.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,address);
+   }
    const auto n=++char_gi::applied;if(n<=4||n%600==0)Log("CHAR_GI_R546 recorded=%u path=owned mode=%u count=%llu",unsigned(ok),char_gi::mode.load(),n);
   }
   timing.Mark(list,3);

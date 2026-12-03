@@ -359,9 +359,13 @@ inline bool NativePost(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z)noex
  if(charWanted&&bundle->charGIReady){
   const auto address=char_gi::buffer.load(std::memory_order_acquire);bool tile=false,apply=false;
   cmd->ResourceBarrier(1,&b);
+  if(char_gi::mode.load(std::memory_order_relaxed)>=3u){ // R550 CHAR CLAMP: one pass
+   native_lighting::gi_compute_hooks::Mute mute;tile=apply=bundle->charClamp.RecordNative(cmd.Get(),bindings,x,y,address);
+  }else{
   {native_lighting::gi_compute_hooks::Mute mute;tile=bundle->charTile.RecordNative(cmd.Get(),bindings,x,y,address);}
   cmd->ResourceBarrier(1,&b);
   if(tile){native_lighting::gi_compute_hooks::Mute mute;apply=bundle->charApply.RecordNative(cmd.Get(),bindings,x,y,address);}
+  }
   const auto n=++char_gi::applied;if(n<=4||n%600==0)Log("CHAR_GI_R546 recorded=%u path=native mode=%u count=%llu groups=%ux%u",unsigned(tile&&apply),char_gi::mode.load(),n,x,y);
   ok=ok||(tile&&apply);
  }

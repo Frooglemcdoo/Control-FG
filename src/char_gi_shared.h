@@ -8,7 +8,7 @@
 //   [16..)   mask: 1 bit per pixel, row-major, (width+31)/32 words per row
 //   [tiles)  per 8x16 tile: char rgb, char count, all rgb, all count (floats)
 namespace char_gi {
-inline std::atomic<unsigned> mode{0}; // F10 CHAR GI: 0 FULL (unchanged), 1 SMOOTH, 2 OFF (R549 default FULL)
+inline std::atomic<unsigned> mode{3}; // F10 CHAR GI: 0 FULL, 1 SMOOTH, 2 OFF, 3 CLAMP 6x, 4 CLAMP 3x (R550 default CLAMP 6x)
 // R549 F10 CHAR RAYS: 0 off, else rays traced on character pixels (2/4/8/10);
 // all other pixels trace 1. Forces the owned GI path at 10 rays.
 inline std::atomic<unsigned> rays{0};

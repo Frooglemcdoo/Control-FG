@@ -30,7 +30,7 @@ public:
  // two matrix records). Grid dims are rounded up to whole 8x16 groups.
  D3D12AutoEvaluator history;
  // R546 CHAR GI: tile average + apply on character pixels (shared buffer at u1 space19).
- D3D12AutoEvaluator charTile,charApply;
+ D3D12AutoEvaluator charTile,charApply,charClamp;
  bool charGIReady=false;
  bool historyReady=false;
  std::mutex historyMutex;

@@ -38,6 +38,7 @@ if a.restir:
  # R546: CHAR GI (tile averages, then smooth/zero GI on character pixels).
  stages.append(('CharTile',ROOT/'src/shaders/gi_char_tile.hlsl','cs_6_0','main'))
  stages.append(('CharApply',ROOT/'src/shaders/gi_char_apply.hlsl','cs_6_0','main'))
+ stages.append(('CharClamp',ROOT/'src/shaders/gi_char_clamp.hlsl','cs_6_0','main'))
 arrays=[];manifest={}
 for name,source,target,entry in stages:
  binary=out/('gi-auto-'+name.lower()+'.dxil');command=[a.dxc,'-T',target,'-HV','2018','-O3','-WX','-I',str(ROOT/'src/shaders')]+(['-D','GI_HALF_RES=1'] if a.half_res else [])+(['-D','GI_UNGUIDED=1'] if a.unguided else [])+(['-D','GI_RAY_TMIN=%.5ff'%a.tmin] if a.tmin else [])+(['-D','GI_RAY_CLAMP_MEDIAN=1'] if a.median else [])+(['-D','GI_RAY_CLAMP_TRIM=1'] if a.trim else [])+(['-D','GI_RESTIR=1'] if name in ('RestirLighting','Temporal','Spatial') else [])+(['-D','GI_RESTIR_SPATIAL=1'] if a.restir_spatial and name=='Temporal' else [])+(['-D','GI_RESTIR_LEAN=1'] if a.restir_lean and name in ('RestirLighting','Temporal','Spatial') else [])+[str(source),'-Fo',str(binary)]

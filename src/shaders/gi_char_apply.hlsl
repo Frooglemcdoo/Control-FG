@@ -9,7 +9,7 @@ RWStructuredBuffer<uint> charGI : register(u1, space19);
 void main(uint3 group:SV_GroupID,uint3 local:SV_GroupThreadID,uint3 id:SV_DispatchThreadID) {
  uint w,h;g_rwtDiffuseGIColorTarget.GetDimensions(w,h);
  const uint mode=charGI[0];
- if(mode==0u||charGI[1]!=w||charGI[2]!=h||id.x>=w||id.y>=h)return;
+ if(mode==0u||mode>=3u||charGI[1]!=w||charGI[2]!=h||id.x>=w||id.y>=h)return;
  const uint words=charGI[3];
  if(!((charGI[16u+id.y*words+id.x/32u]>>(id.x&31u))&1u))return;
  const float4 cur=g_rwtDiffuseGIColorTarget[id.xy];
