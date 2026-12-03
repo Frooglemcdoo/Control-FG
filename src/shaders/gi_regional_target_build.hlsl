@@ -40,9 +40,9 @@ GIRegionalTarget GuideStabilize(GIRegionalTarget old,GIRegionalTarget fresh){
   if(s<kGuideDrop)GuideClear(keep,r);else keep.targets.scores[r]=s;
  }
  GuideCompact(keep);
- if(keep.targets.validMask==0)return hasFresh?fresh:(GIRegionalTarget)0;
+ if(keep.targets.validMask==0){if(hasFresh)return fresh;return (GIRegionalTarget)0;}
  if(!hasFresh)return keep;
- if(!GIWorldGuideKeysMatch(old.receiver,fresh.receiver))return fresh.targets.scores[0]>=keep.targets.scores[0]?fresh:keep;
+ if(!GIWorldGuideKeysMatch(old.receiver,fresh.receiver)){if(fresh.targets.scores[0]>=keep.targets.scores[0])return fresh;return keep;}
  [unroll]for(uint f=0;f<2;++f)if(fresh.targets.validMask&(1u<<f)){
   const GIAutoBound nb=fresh.targets.bounds[f];const uint ns=fresh.targets.scores[f],nc=fresh.targets.counts[f];
   bool matched=false;
