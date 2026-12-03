@@ -475,7 +475,19 @@ inline bool NativePost(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z)noex
   const auto n=++char_gi::precleaned;if(n<=4||n%600==0)Log("PRECLEAN_R558 recorded=%u despeckle=%u history=%u mode=%s count=%llu groups=%ux%u",unsigned(d&&h),unsigned(d),unsigned(h),pre==2u?"characters":"all",n,x,y);
   ok=ok||(d&&h);
  }
- if(despeckle&&!history&&bundle->despeckleReady){ // history already caps speckles
+ if(despeckle&&!history&&bundle->glowReady){ // R560: despeckle + wide glow (no light lost)
+  Microsoft::WRL::ComPtr<ID3D12Device> device;cmd->GetDevice(IID_PPV_ARGS(&device));
+  const auto glowAddress=bundle->Glow(device.Get(),x*8u,y*16u);bool d=false,bl=false,ap=false;
+  if(glowAddress){
+   {native_lighting::gi_compute_hooks::Mute mute;d=bundle->glowDespeckle.RecordNative(cmd.Get(),bindings,x,y,glowAddress);}
+   cmd->ResourceBarrier(1,&b);
+   if(d){native_lighting::gi_compute_hooks::Mute mute;bl=bundle->glowBlur.RecordNative(cmd.Get(),bindings,x,y,glowAddress);}
+   cmd->ResourceBarrier(1,&b);
+   if(bl){native_lighting::gi_compute_hooks::Mute mute;ap=bundle->glowApply.RecordNative(cmd.Get(),bindings,x,y,glowAddress);}
+  }
+  ok=d;
+  const auto n=++gi_auto_capture::despeckled;if(n<=4||n%1200==0)Log("GI_GLOW_R560 path=native despeckle=%u blur=%u apply=%u count=%llu groups=%ux%u",unsigned(d),unsigned(bl),unsigned(ap),n,x,y);
+ }else if(despeckle&&!history&&bundle->despeckleReady){ // history already caps speckles
   {native_lighting::gi_compute_hooks::Mute mute;ok=bundle->despeckle.RecordNative(cmd.Get(),bindings,x,y);}
   const auto n=++gi_auto_capture::despeckled;if(n<=4||n%1200==0)Log("GI_DESPECKLE_R538 recorded=%u count=%llu groups=%ux%u",unsigned(ok),n,x,y);
  }

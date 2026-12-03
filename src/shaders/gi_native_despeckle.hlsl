@@ -21,6 +21,11 @@ bool PrecleanSelected(uint2 p,uint w,uint h){
  return ((charGI.Load(SelectBase(w,h)+16u+(p.y*words+p.x/32u)*4u)>>(p.x&31u))&1u)!=0u;
 }
 #endif
+#ifdef GI_GLOW
+// R560 GI GLOW: cut-off light goes to the wide glow (blur + apply passes).
+RWByteAddressBuffer glow : register(u1, space19);
+#include "gi_glow_common.hlsl"
+#endif
 groupshared float level[180]; // (8+2) x (16+2) tile with a 1-pixel apron
 groupshared float3 excess[128];
 groupshared float spreadDepth[128],spreadInv[128];
@@ -61,6 +66,16 @@ void main(uint3 group:SV_GroupID,uint3 local:SV_GroupThreadID,uint3 id:SV_Dispat
  }
  excess[lane]=cut;spreadDepth[lane]=z;
  GroupMemoryBarrierWithGroupSync();
+#ifdef GI_GLOW
+ if(lane==0u){
+  float3 cutSum=0;float depthSum=0;uint count=0;
+  for(uint i=0;i<128u;++i){cutSum+=excess[i];if(spreadDepth[i]>0){depthSum+=spreadDepth[i];++count;}}
+  const uint2 n=GlowGroups(w,h);
+  if(group.x<n.x&&group.y<n.y){const uint at=GlowRecord(group.xy,n);glow.Store4(at,asuint(float4(all(isfinite(cutSum))?cutSum:0,depthSum)));glow.Store(at+16u,count);}
+ }
+ if(active&&any(cut>0))g_rwtDiffuseGIColorTarget[id.xy]=float4(keep,v.a);
+ return;
+#endif
  // Each pixel's total weight to its in-tile neighbours (energy normaliser).
  float total=0;
  [unroll]for(int sy=-2;sy<=2;++sy)[unroll]for(int sx=-2;sx<=2;++sx){

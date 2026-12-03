@@ -38,6 +38,26 @@ public:
  D3D12AutoEvaluator charCopy,charShade;
  D3D12AutoEvaluator precleanDespeckle,precleanHistory; // R555 GI PRE-CLEAN
  D3D12AutoEvaluator charSelect; // R558: mask -> history-buffer selection copy at GI ray time
+ // R560 GI GLOW: clamped light returned as a wide, depth-aware glow.
+ D3D12AutoEvaluator glowLighting,glowDespeckle,glowBlur,glowApply;bool glowReady=false;
+ std::mutex glowMutex;Microsoft::WRL::ComPtr<ID3D12Resource> glowBuffer;UINT64 glowBytes=0;
+ struct RetiredGlow {Microsoft::WRL::ComPtr<ID3D12Resource> buffer;UINT64 call=0;};std::vector<RetiredGlow> retiredGlow;UINT64 glowCalls=0;
+ static UINT64 GlowBytes(UINT width,UINT height)noexcept{return UINT64((width+7)/8)*((height+15)/16)*48ull+256ull;}
+ D3D12_GPU_VIRTUAL_ADDRESS Glow(ID3D12Device* device,UINT width,UINT height)noexcept {
+  std::lock_guard<std::mutex> lock(glowMutex);++glowCalls;
+  for(size_t i=0;i<retiredGlow.size();)if(glowCalls-retiredGlow[i].call>32){retiredGlow.erase(retiredGlow.begin()+i);}else ++i;
+  const UINT64 bytes=GlowBytes(width,height);
+  if(glowBuffer&&glowBytes>=bytes&&glowBytes<=bytes*2)return glowBuffer->GetGPUVirtualAddress();
+  if(!device||!width||!height)return 0;
+  D3D12_HEAP_PROPERTIES hp{};hp.Type=D3D12_HEAP_TYPE_DEFAULT;hp.CreationNodeMask=hp.VisibleNodeMask=1;
+  D3D12_RESOURCE_DESC rd{};rd.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;rd.Width=bytes;rd.Height=1;
+  rd.DepthOrArraySize=rd.MipLevels=1;rd.SampleDesc.Count=1;rd.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;rd.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+  Microsoft::WRL::ComPtr<ID3D12Resource> fresh;
+  if(FAILED(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&rd,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,nullptr,IID_PPV_ARGS(&fresh)))||!fresh)return 0;
+  if(glowBuffer)retiredGlow.push_back({std::move(glowBuffer),glowCalls});
+  glowBuffer=std::move(fresh);glowBytes=bytes;
+  return glowBuffer->GetGPUVirtualAddress();
+ }
  bool precleanReady=false;
  bool charOverlayReady=false;
  static constexpr UINT64 kOverlayHitBudget=192ull<<20;

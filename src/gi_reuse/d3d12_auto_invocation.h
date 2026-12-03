@@ -213,7 +213,21 @@ public:
 #endif
   }else
 #endif
-  if(!pipelines->evaluator.Record(list,bindings,target,training.Get(),width,height,step,capacity,pixelBytes!=0,evaluatorRoi,roiY,sceneAudit,textureMipOne_,false,motionBytes!=0))return false;
+  {
+   // R560 GI GLOW (AVERAGE + GI CLAMP ON): Lighting writes its clamped light to
+   // per-group records, then blur and apply return it as a wide glow.
+   const D3D12_GPU_VIRTUAL_ADDRESS glowAddress=(evaluatorRoi==8192u&&!sceneAudit&&pipelines->glowReady)?pipelines->Glow(ownerDevice.Get(),width,height):0;
+   if(glowAddress){
+    if(!pipelines->glowLighting.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,evaluatorRoi,roiY,false,textureMipOne_,false,motionBytes!=0,glowAddress))return false;
+    D3D12_RESOURCE_BARRIER all{};all.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;all.UAV.pResource=nullptr;list->ResourceBarrier(1,&all);
+    const bool blurred=pipelines->glowBlur.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,glowAddress);
+    list->ResourceBarrier(1,&all);
+    const bool applied=blurred&&pipelines->glowApply.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,glowAddress);
+    list->ResourceBarrier(1,&all);
+    static std::atomic<unsigned long long> glowCount{0};const auto c=++glowCount;
+    if(c<=4||c%3600==0)Log("GI_GLOW_R560 path=owned blur=%u apply=%u count=%llu",unsigned(blurred),unsigned(applied),c);
+   }else if(!pipelines->evaluator.Record(list,bindings,target,training.Get(),width,height,step,capacity,pixelBytes!=0,evaluatorRoi,roiY,sceneAudit,textureMipOne_,false,motionBytes!=0))return false;
+  }
   // R540 GI HISTORY: temporal accumulation of the final GI target.
   if(gi_auto_capture::history.load(std::memory_order_relaxed)&&pipelines->historyReady&&!pixelBytes&&!sceneAudit){
    bool created=false;const auto address=pipelines->History(ownerDevice.Get(),width,height,&created);

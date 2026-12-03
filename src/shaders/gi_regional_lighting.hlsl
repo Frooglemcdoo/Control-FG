@@ -223,6 +223,10 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
 groupshared uint blockSlot[2], blockWinner[2], score[128];
 #ifdef GI_RAY_CLAMP
 groupshared float rayLevel[128];
+#ifdef GI_GLOW
+RWByteAddressBuffer glow : register(u1, space19);
+#include "gi_glow_common.hlsl"
+#endif
 #ifndef GI_RESTIR
 groupshared float3 spreadExcess[128],spreadNormal[128];
 groupshared float spreadDepth[128],spreadInv[128];
@@ -396,7 +400,17 @@ void main(uint3 dispatchId:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
 #endif
   spreadKeep=clamped;
  }
-#ifndef GI_RESTIR
+#if defined(GI_GLOW)
+ // R560 GI GLOW: this group's cut-off light and mean depth -> glow record.
+ spreadExcess[lane]=gRayPending?spreadCut:0;spreadDepth[lane]=gRayPending?gSpDepth:0;
+ GroupMemoryBarrierWithGroupSync();
+ if(lane==0u){
+  float3 cutSum=0;float depthSum=0;uint count=0;
+  for(uint i=0;i<128u;++i){cutSum+=spreadExcess[i];if(spreadDepth[i]>0){depthSum+=spreadDepth[i];++count;}}
+  const uint2 n=GlowGroups(trainingWidth,trainingHeight);const uint2 g=dispatchId.xy/uint2(8,16);
+  if(g.x<n.x&&g.y<n.y){const uint at=GlowRecord(g,n);glow.Store4(at,asuint(float4(all(isfinite(cutSum))?cutSum:0,depthSum)));glow.Store(at+16u,count);}
+ }
+#elif !defined(GI_RESTIR)
  // R559 SPREAD: energy-preserving hand-off of the clipped light (5x5 within
  // the 8x16 group, Gaussian, depth 5% and normal^8 matched). Current frame
  // only: no history, cannot ghost or smear.
