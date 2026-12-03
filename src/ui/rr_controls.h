@@ -97,7 +97,7 @@ inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp)
    gi_auto_dispatch::autoRays.store(next==0u);
    gi_auto_dispatch::rayOverride.store(next,std::memory_order_relaxed);
    Log("GI_RAYS_PANEL_R532 mode=%s rays=%u",next?"fixed":"auto",gi_auto_dispatch::LaunchRays());}
-  else if(id==16){static const unsigned cycle[]={0u,2u,4u,8u,10u};const unsigned cur=char_gi::rays.load();unsigned i=0;while(i<5&&cycle[i]!=cur)++i;
+  else if(id==16){static const unsigned cycle[]={0u,4u,6u,8u,10u};const unsigned cur=char_gi::rays.load();unsigned i=0;while(i<5&&cycle[i]!=cur)++i;
    const unsigned next=cycle[(i+1)%5];char_gi::rays.store(next);Log("CHAR_RAYS_MODE_R549 rays=%u",next);}
   else if(id==15){const unsigned next=control_rr::rrUserHairMask.load()?0u:1u;control_rr::rrUserHairMask.store(next);Log("HAIR_RR_MASK_R547 enabled=%u",next);}
   else if(id==14){static const char* const labels[]={"full","smooth","off","clamp6","clamp3"};const unsigned next=(char_gi::mode.load()+1u)%5u;char_gi::mode.store(next);Log("CHAR_GI_MODE_R546 mode=%u label=%s",next,labels[next]);}

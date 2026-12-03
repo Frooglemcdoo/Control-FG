@@ -69,7 +69,7 @@ inline HRESULT Create(gi_sequence::Create next,ID3D12Device5* device,const D3D12
     names[i].assign(associations[i].pExports,associations[i].pExports+associations[i].NumExports);names[i].push_back(kExport);
     if(guided)names[i].push_back(kGuideExport);
 #ifdef CONTROL_GI_AUTO_TARGETS
-    if(automatic)names[i].push_back(gi_reuse::D3D12AutoRaygenAugment::Export);
+    if(automatic){names[i].push_back(gi_reuse::D3D12AutoRaygenAugment::Export);names[i].push_back(gi_reuse::D3D12AutoRaygenAugment::CharExport);}
 #endif
     if(compact){names[i].push_back(kCompactExports[0]);names[i].push_back(kCompactExports[1]);}
     if(frozen)names[i].push_back(gi_reuse::D3D12FrozenRaygenAugment::Export);

@@ -39,7 +39,7 @@ inline UINT LaunchRays()noexcept {
 #endif
   return !n?UINT(CONTROL_GI_DEFAULT_RAYS):(n==1&&value[0]=='2')?2u:(n==1&&value[0]=='4')?4u:(n==2&&value[0]=='1'&&value[1]=='0'?10u:0u);}();
  if(!Enabled())return 0;
- if(char_gi::rays.load(std::memory_order_relaxed))return 10u; // R549 CHAR RAYS: owned 10-ray path, 1 ray off-character
+ // R552: CHAR RAYS no longer forces the owned 10-ray path (character overlay on the native 1-ray GI)
  if(gi_auto_capture::giMode.load(std::memory_order_relaxed)>=3u)return 1u; // R538 native GI modes
  const UINT forced=rayOverride.load(std::memory_order_relaxed);
  if(forced)return forced;

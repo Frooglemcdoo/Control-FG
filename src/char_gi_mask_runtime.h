@@ -1,12 +1,13 @@
 #pragma once
 #include "../build/char_gi_mask_compiled.h"
+#include "../build/char_gi_near_compiled.h"
 #include "char_gi_shared.h"
 // R546 CHAR GI, RR side: on Control's RR command list (direct queue), convert
 // this frame's character coverage replay into the 1-bit mask in the shared
 // buffer. The next frame's GI passes read it. The buffer stays in COMMON
 // (implicit promotion/decay), so no barriers cross queues or frames.
 struct CharGIMaskOwner {
- ID3D12Device* device=nullptr;ID3D12RootSignature* root=nullptr;ID3D12PipelineState* pipeline=nullptr;
+ ID3D12Device* device=nullptr;ID3D12RootSignature* root=nullptr;ID3D12PipelineState* pipeline=nullptr;ID3D12PipelineState* nearPipeline=nullptr;
  ID3D12DescriptorHeap* heap=nullptr;ID3D12Resource* buffer=nullptr;UINT width=0,height=0,descriptorSize=0;bool stopped=false;
 };
 static SRWLOCK charGIMaskLock=SRWLOCK_INIT;
@@ -21,7 +22,7 @@ static CharGIMaskOwner* CharGIMaskCreate(ID3D12Device* device,UINT width,UINT he
  D3D12_ROOT_PARAMETER parameters[3]{};
  parameters[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;parameters[0].DescriptorTable.NumDescriptorRanges=1;parameters[0].DescriptorTable.pDescriptorRanges=&range;
  parameters[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV;parameters[1].Descriptor.ShaderRegister=0;
- parameters[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;parameters[2].Constants.ShaderRegister=0;parameters[2].Constants.Num32BitValues=7;
+ parameters[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;parameters[2].Constants.ShaderRegister=0;parameters[2].Constants.Num32BitValues=8;
  D3D12_ROOT_SIGNATURE_DESC rd{};rd.NumParameters=3;rd.pParameters=parameters;
  auto serialize=reinterpret_cast<D3D12SerializeRootSignatureDynamicFn>(GetProcAddress(GetModuleHandleW(L"d3d12.dll"),"D3D12SerializeRootSignature"));
  ID3DBlob* blob=nullptr;ID3DBlob* errors=nullptr;
@@ -30,6 +31,7 @@ static CharGIMaskOwner* CharGIMaskCreate(ID3D12Device* device,UINT width,UINT he
  else if(SUCCEEDED(hr))hr=E_UNEXPECTED;
  RRGuideRelease(blob);RRGuideRelease(errors);
  if(SUCCEEDED(hr)){D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};pd.pRootSignature=c->root;pd.CS={kCharGIMaskShader,sizeof(kCharGIMaskShader)};hr=device->CreateComputePipelineState(&pd,IID_PPV_ARGS(&c->pipeline));}
+ if(SUCCEEDED(hr)){D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};pd.pRootSignature=c->root;pd.CS={kCharGINearShader,sizeof(kCharGINearShader)};hr=device->CreateComputePipelineState(&pd,IID_PPV_ARGS(&c->nearPipeline));}
  if(SUCCEEDED(hr)){D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;hd.NumDescriptors=1;hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;hr=device->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&c->heap));}
  const UINT64 bytes=(char_gi::Bytes(width,height)+255ull)&~255ull;
  if(SUCCEEDED(hr)){
@@ -39,7 +41,7 @@ static CharGIMaskOwner* CharGIMaskCreate(ID3D12Device* device,UINT width,UINT he
   hr=device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&d,D3D12_RESOURCE_STATE_COMMON,nullptr,IID_PPV_ARGS(&c->buffer));
  }
  charGIMaskOwners.push_back(c);
- if(FAILED(hr)||!c->root||!c->pipeline||!c->heap||!c->buffer){
+ if(FAILED(hr)||!c->root||!c->pipeline||!c->nearPipeline||!c->heap||!c->buffer){
   Log("CHAR_GI_MASK_CREATE_FAILED width=%u height=%u hr=0x%08lX",width,height,static_cast<unsigned long>(hr));c->stopped=true;return nullptr;
  }
  c->descriptorSize=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -71,10 +73,12 @@ static void CharGIMaskBeforeEvaluation(ID3D12GraphicsCommandList* list,ID3D12Res
   list->SetComputeRootDescriptorTable(0,c->heap->GetGPUDescriptorHandleForHeapStart());
   list->SetComputeRootUnorderedAccessView(1,c->buffer->GetGPUVirtualAddress());
   const UINT words=(width+31)/32;
-  const UINT constants[7]={width,height,words,mode,UINT(frame),character?1u:0u,char_gi::rays.load(std::memory_order_relaxed)};
-  list->SetComputeRoot32BitConstants(2,7,constants,0);
+  const UINT constants[8]={width,height,words,mode,UINT(frame),character?1u:0u,char_gi::rays.load(std::memory_order_relaxed),UINT(char_gi::NearBase(width,height))};
+  list->SetComputeRoot32BitConstants(2,8,constants,0);
   list->Dispatch((words+63)/64,height,1);
   D3D12_RESOURCE_BARRIER u{};u.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;u.UAV.pResource=c->buffer;list->ResourceBarrier(1,&u);
+  list->SetPipelineState(c->nearPipeline);list->Dispatch((words+63)/64,height,1); // R552 near plane
+  list->ResourceBarrier(1,&u);
   if(character){std::swap(b.Transition.StateBefore,b.Transition.StateAfter);list->ResourceBarrier(1,&b);}
   char_gi::buffer.store(c->buffer->GetGPUVirtualAddress(),std::memory_order_release);
   char_gi::lastTick.store(GetTickCount64(),std::memory_order_release);

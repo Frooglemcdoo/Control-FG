@@ -66,7 +66,7 @@ void giAutoRaygen() {
  // indices are a random rotation of the 10 strata (unbiased, stratified). The
  // other slices are marked skipped (weight -1) and Lighting ignores them.
  uint traced=selection.rayCount,rotation=0;
- if(selection.rayCount==10u){
+ if(false){ // R552: the CHAR RAYS owned-path mode (R549) is replaced by the overlay
   const uint4 hdr=charMask.Load4(0);const uint charRays=charMask.Load(20);
   uint gw,gh;gbuffer.GetDimensions(gw,gh);
   if(charRays>0u&&hdr.y==gw&&hdr.z==gh&&hdr.w==(gw+31u)/32u){
@@ -97,4 +97,36 @@ void giAutoRaygen() {
   // zero complete RGB weight, while preserving the native distance convention.
   TraceRay(scene,RAY_FLAG_NONE,draw.traceRay?1:0,0,2,0,ray,payload);
  }
+}
+
+// R552 CHAR OVERLAY raygen. Launched by the mod right before the game's own
+// 1-ray GI dispatch, once per extra character ray. Only pixels on or within
+// 3 px of a character (near plane) trace; every other pixel returns without
+// writing, so the game's buffers keep their data and the game's own ray then
+// overwrites slice 0 for the whole frame as usual. Local root selection:
+// version = pass index, rayCount = rays this frame, sampleFrame = frame.
+[shader("raygeneration")]
+void charGIRaygen() {
+ const uint2 pixel=DispatchRaysIndex().xy;
+ uint gw,gh;gbuffer.GetDimensions(gw,gh);
+ if(pixel.x>=gw||pixel.y>=gh)return;
+ const uint pass=selection.version,count=max(selection.rayCount,1u);
+ const uint4 hdr=charMask.Load4(0);const uint nearBase=charMask.Load(28);
+ bool near=hdr.y==gw&&hdr.z==gh&&hdr.w==(gw+31u)/32u&&nearBase!=0u;
+ if(near)near=((charMask.Load((nearBase+pixel.y*hdr.w+pixel.x/32u)*4u)>>(pixel.x&31u))&1u)!=0u;
+ // Off-character pixels are marked on the first pass so the copy pass can tell
+ // them apart; the game's own ray overwrites the mark right after.
+ if(!near){if(pass==0u)materials[uint3(pixel,0)]=0xfffau;return;}
+ GIFrozenReceiver receiver=GIFrozenDecodeReceiver(pixel,gbuffer.Load(int3(pixel,0)),
+  linearDepth.Load(int3(pixel,0)).x,clipDepth.Load(int3(pixel,0)).x,system);
+ if(!receiver.valid){materials[uint3(pixel,0)]=65534;return;}
+ // Stratified over this frame's passes (equal-area strata), cosine-weighted.
+ const GIProducerCoordinates draw=GIProducerSample(pixel.x,pixel.y,selection.sampleFrame,7u,pass,count);
+ RayDesc ray;ray.Origin=receiver.origin;ray.Direction=GTLocal(receiver.normal,sqrt(draw.v),2*GT_PI*draw.u);ray.TMin=0;
+#ifdef GI_RAY_TMIN
+ {const float giDepth=abs(linearDepth.Load(int3(pixel,0)).x);ray.TMin=isfinite(giDepth)?clamp(GI_RAY_TMIN*giDepth,.02f,.08f):.02f;}
+#endif
+ ray.TMax=asfloat(controls.x)*(.8f+.4f*draw.range);
+ Payload payload;payload.slice=0x80000000u; // owned hit convention, slice 0
+ TraceRay(scene,RAY_FLAG_NONE,1,0,2,0,ray,payload);
 }

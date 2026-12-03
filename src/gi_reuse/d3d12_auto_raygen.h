@@ -9,12 +9,14 @@ namespace gi_reuse {
 class D3D12AutoRaygenAugment {
  Microsoft::WRL::ComPtr<ID3D12RootSignature> root_;
  D3D12_DXIL_LIBRARY_DESC library_{};
- D3D12_EXPORT_DESC export_{};
+ D3D12_EXPORT_DESC export_[2]{};
  D3D12_LOCAL_ROOT_SIGNATURE local_{};
  D3D12_SUBOBJECT_TO_EXPORTS_ASSOCIATION association_{};
- LPCWSTR name_=Export;
+ LPCWSTR name_[2]={Export,CharExport};
 public:
  static constexpr LPCWSTR Export=L"controlAutoGIRaygen";
+ // R552 CHAR OVERLAY: extra character rays, same library and local root.
+ static constexpr LPCWSTR CharExport=L"controlCharGIRaygen";
  HRESULT Initialize(ID3D12Device* device,D3D12_SHADER_BYTECODE code)noexcept {
   if(root_||!device||!code.pShaderBytecode||!code.BytecodeLength)return E_INVALIDARG;
   const auto p=D3D12AutoTargetBinding::RaygenParameters();
@@ -22,7 +24,8 @@ public:
   Microsoft::WRL::ComPtr<ID3DBlob> blob,error;
   auto hr=D3D12SerializeRootSignature(&rd,D3D_ROOT_SIGNATURE_VERSION_1,&blob,&error);if(FAILED(hr))return hr;
   hr=device->CreateRootSignature(0,blob->GetBufferPointer(),blob->GetBufferSize(),IID_PPV_ARGS(&root_));if(FAILED(hr))return hr;
-  export_={Export,L"giAutoRaygen",D3D12_EXPORT_FLAG_NONE};library_={code,1,&export_};local_={root_.Get()};return S_OK;
+  export_[0]={Export,L"giAutoRaygen",D3D12_EXPORT_FLAG_NONE};export_[1]={CharExport,L"charGIRaygen",D3D12_EXPORT_FLAG_NONE};
+  library_={code,2,export_};local_={root_.Get()};return S_OK;
  }
  // Final vector storage must not move after association pointers are written.
  bool Append(std::vector<D3D12_STATE_SUBOBJECT>& objects)noexcept {
@@ -30,7 +33,7 @@ public:
   const auto first=objects.size();
   objects.push_back({D3D12_STATE_SUBOBJECT_TYPE_DXIL_LIBRARY,&library_});
   objects.push_back({D3D12_STATE_SUBOBJECT_TYPE_LOCAL_ROOT_SIGNATURE,&local_});
-  association_={objects.data()+first+1,1,&name_};
+  association_={objects.data()+first+1,2,name_};
   objects.push_back({D3D12_STATE_SUBOBJECT_TYPE_SUBOBJECT_TO_EXPORTS_ASSOCIATION,&association_});return true;
  }
 };

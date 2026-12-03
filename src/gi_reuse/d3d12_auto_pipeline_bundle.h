@@ -1,4 +1,5 @@
 #pragma once
+#include <cstring>
 #include "d3d12_auto_evaluator.h"
 #ifdef CONTROL_GI_REGIONAL
 #include "d3d12_regional_target_build.h"
@@ -32,6 +33,52 @@ public:
  // R546 CHAR GI: tile average + apply on character pixels (shared buffer at u1 space19).
  D3D12AutoEvaluator charTile,charApply,charClamp;
  bool charGIReady=false;
+ // R552 CHAR OVERLAY: hit copy (ray-time bindings) + shade (evaluator bindings),
+ // the hit store (u1 space19) and an upload ring of raygen records.
+ D3D12AutoEvaluator charCopy,charShade;
+ bool charOverlayReady=false;
+ static constexpr UINT64 kOverlayHitBudget=192ull<<20;
+ static UINT64 OverlayIndexBytes(UINT w,UINT h)noexcept{return (16ull+4ull*w*h+15ull)&~15ull;}
+ static UINT OverlayCapacity(UINT w,UINT h,UINT rays)noexcept{const UINT64 c=kOverlayHitBudget/(32ull*(rays?rays:1u));return UINT(c<UINT64(w)*h?c:UINT64(w)*h);}
+ std::mutex overlayMutex;
+ Microsoft::WRL::ComPtr<ID3D12Resource> overlayStore,overlayRecords;
+ std::vector<RetiredHistory> retiredOverlay;
+ UINT64 overlayCalls=0,overlayBytes=0;UINT overlayRing=0;
+ static constexpr UINT kOverlayRecordStride=128,kOverlayRecordCount=16*10;
+ D3D12_GPU_VIRTUAL_ADDRESS OverlayStore(ID3D12Device* device,UINT width,UINT height,bool* created=nullptr)noexcept {
+  std::lock_guard<std::mutex> lock(overlayMutex);
+  ++overlayCalls;
+  for(size_t i=0;i<retiredOverlay.size();)if(overlayCalls-retiredOverlay[i].call>32){retiredOverlay.erase(retiredOverlay.begin()+i);}else ++i;
+  const UINT64 bytes=OverlayIndexBytes(width,height)+kOverlayHitBudget;
+  if(overlayStore&&overlayBytes>=bytes)return overlayStore->GetGPUVirtualAddress();
+  if(!device||!width||!height)return 0;
+  D3D12_HEAP_PROPERTIES hp{};hp.Type=D3D12_HEAP_TYPE_DEFAULT;hp.CreationNodeMask=hp.VisibleNodeMask=1;
+  D3D12_RESOURCE_DESC rd{};rd.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;rd.Width=bytes;rd.Height=1;
+  rd.DepthOrArraySize=rd.MipLevels=1;rd.SampleDesc.Count=1;rd.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;rd.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+  Microsoft::WRL::ComPtr<ID3D12Resource> fresh;
+  if(FAILED(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&rd,D3D12_RESOURCE_STATE_COMMON,nullptr,IID_PPV_ARGS(&fresh)))||!fresh)return 0;
+  if(overlayStore)retiredOverlay.push_back({std::move(overlayStore),overlayCalls});
+  overlayStore=std::move(fresh);overlayBytes=bytes;if(created)*created=true;
+  return overlayStore->GetGPUVirtualAddress();
+ }
+ // Writes one raygen record into the next ring slot (persistently mapped upload).
+ D3D12_GPU_VIRTUAL_ADDRESS OverlayRecord(ID3D12Device* device,const void* bytes,UINT size)noexcept {
+  std::lock_guard<std::mutex> lock(overlayMutex);
+  if(!bytes||size>kOverlayRecordStride)return 0;
+  if(!overlayRecords){
+   if(!device)return 0;
+   D3D12_HEAP_PROPERTIES hp{};hp.Type=D3D12_HEAP_TYPE_UPLOAD;hp.CreationNodeMask=hp.VisibleNodeMask=1;
+   D3D12_RESOURCE_DESC rd{};rd.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;rd.Width=UINT64(kOverlayRecordStride)*kOverlayRecordCount;rd.Height=1;
+   rd.DepthOrArraySize=rd.MipLevels=1;rd.SampleDesc.Count=1;rd.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+   if(FAILED(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&rd,D3D12_RESOURCE_STATE_GENERIC_READ,nullptr,IID_PPV_ARGS(&overlayRecords)))||!overlayRecords)return 0;
+  }
+  const UINT slot=overlayRing++%kOverlayRecordCount;
+  unsigned char* mapped=nullptr;D3D12_RANGE empty{0,0};
+  if(FAILED(overlayRecords->Map(0,&empty,reinterpret_cast<void**>(&mapped)))||!mapped)return 0;
+  std::memcpy(mapped+UINT64(slot)*kOverlayRecordStride,bytes,size);
+  const D3D12_RANGE written{SIZE_T(slot)*kOverlayRecordStride,SIZE_T(slot)*kOverlayRecordStride+size};overlayRecords->Unmap(0,&written);
+  return overlayRecords->GetGPUVirtualAddress()+UINT64(slot)*kOverlayRecordStride;
+ }
  bool historyReady=false;
  std::mutex historyMutex;
  Microsoft::WRL::ComPtr<ID3D12Resource> historyBuffer;

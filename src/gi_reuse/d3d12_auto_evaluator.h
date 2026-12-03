@@ -15,13 +15,15 @@ class D3D12AutoEvaluator {
  Microsoft::WRL::ComPtr<ID3D12PipelineState> pipeline_;
  UINT first_=0;
  bool reservoir_=false;
+ bool second_=false; // R552: extra UAV u2 space19
  std::vector<D3D12_ROOT_PARAMETER_TYPE> kinds_;
  std::vector<UINT> constants_;
 public:
  bool materialSamplerKnown=false;
  D3D12_STATIC_SAMPLER_DESC materialSampler{};
  HRESULT Initialize(ID3D12Device* device,ID3D12RootSignature* native,
-                    const void* bytes,SIZE_T size,D3D12_SHADER_BYTECODE shader,bool controlledSampler=false,bool reservoir=false) {
+                    const void* bytes,SIZE_T size,D3D12_SHADER_BYTECODE shader,bool controlledSampler=false,bool reservoir=false,bool second=false) {
+  if(second&&!reservoir)return E_INVALIDARG;
   if(root_||!device||!native||!bytes||!size||!shader.pShaderBytecode||!shader.BytecodeLength)return E_INVALIDARG;
   Microsoft::WRL::ComPtr<ID3D12VersionedRootSignatureDeserializer> decoded;
   auto hr=D3D12CreateVersionedRootSignatureDeserializer(bytes,size,IID_PPV_ARGS(&decoded));if(FAILED(hr))return hr;
@@ -33,7 +35,7 @@ public:
   if(rd.Flags&D3D12_ROOT_SIGNATURE_FLAG_LOCAL_ROOT_SIGNATURE)return E_INVALIDARG;
   // Reject collisions with the appended private register space, including
   // descriptor ranges and static samplers. No silent register remapping.
-  UINT cost=13+(reservoir?2u:0u);
+  UINT cost=13+(reservoir?2u:0u)+(second?2u:0u);
   std::vector<D3D12_ROOT_PARAMETER> parameters(rd.pParameters,rd.pParameters+rd.NumParameters);
   std::vector<D3D12_ROOT_PARAMETER_TYPE> kinds;std::vector<UINT> constants;
   for(const auto& p:parameters){
@@ -56,14 +58,15 @@ public:
    samplers.push_back(GIDiagnosticSampler());rd.NumStaticSamplers=UINT(samplers.size());rd.pStaticSamplers=samplers.data();
   }
   const UINT first=rd.NumParameters;
-  parameters.resize(first+4+(reservoir?1u:0u));
+  parameters.resize(first+4+(reservoir?1u:0u)+(second?1u:0u));
   const auto binding=D3D12AutoTargetBinding::Parameters();
   parameters[first]=binding[0];parameters[first+1]=binding[1];
   parameters[first+2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV;parameters[first+2].Descriptor={0,19};
   parameters[first+3].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;parameters[first+3].Constants={1,19,4};
   // R497: persistent ReSTIR reservoir buffer, u1 space19.
   if(reservoir){parameters[first+4].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV;parameters[first+4].Descriptor={1,19};}
-  rd.NumParameters=first+4+(reservoir?1u:0u);rd.pParameters=parameters.data();
+  if(second){parameters[first+5].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV;parameters[first+5].Descriptor={2,19};}
+  rd.NumParameters=first+4+(reservoir?1u:0u)+(second?1u:0u);rd.pParameters=parameters.data();
   Microsoft::WRL::ComPtr<ID3DBlob> blob,error;
   hr=D3D12SerializeRootSignature(&rd,D3D_ROOT_SIGNATURE_VERSION_1,&blob,&error);if(FAILED(hr))return hr;
   Microsoft::WRL::ComPtr<ID3D12RootSignature> root;Microsoft::WRL::ComPtr<ID3D12PipelineState> pipeline;
@@ -71,7 +74,7 @@ public:
   D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};pd.pRootSignature=root.Get();pd.CS=shader;
   hr=device->CreateComputePipelineState(&pd,IID_PPV_ARGS(&pipeline));if(FAILED(hr))return hr;
   native_=native;root_=std::move(root);pipeline_=std::move(pipeline);first_=first;
-  kinds_=std::move(kinds);constants_=std::move(constants);reservoir_=reservoir;return S_OK;
+  kinds_=std::move(kinds);constants_=std::move(constants);reservoir_=reservoir;second_=second;return S_OK;
  }
  // Require all non-constant native parameters, plus every declared constant.
  // A generally healthy tracker is not evidence that every required slot exists.
@@ -122,6 +125,34 @@ public:
   } replay{list};
   list->SetComputeRootSignature(root_.Get());bindings.arguments.Replay(replay);list->SetPipelineState(pipeline_.Get());
   if(reservoir_)list->SetComputeRootUnorderedAccessView(first_+4,uav);
+  list->Dispatch(x,y,1);
+  return bindings.Restore(list);
+ }
+ // R552 CHAR OVERLAY: native bindings + two UAVs (u1/u2 space19) + five
+ // constants (b0 space19). `loose` only requires the native root to match: the
+ // ray-time snapshot may lack evaluator-only slots the shader never reads.
+ bool RecordOverlay(ID3D12GraphicsCommandList4* list,const ComputeBindingSnapshot& bindings,UINT x,UINT y,
+                    D3D12_GPU_VIRTUAL_ADDRESS uav,D3D12_GPU_VIRTUAL_ADDRESS uav2,const UINT* constants5,bool loose)const noexcept {
+  if(!list||!x||!y||!pipeline_||!reservoir_||!second_||!uav||!uav2||uav%8||uav2%8||!constants5)return false;
+  if(loose?(!bindings.Ready()||bindings.root.Get()!=native_.Get()):!Accept(bindings))return false;
+  struct Replay {
+   ID3D12GraphicsCommandList4* list;UINT first;
+   void Constants(unsigned index,unsigned offset,unsigned count,const std::uint32_t* values)noexcept{if(index<first)list->SetComputeRoot32BitConstants(index,count,values,offset);}
+   void Descriptor(unsigned index,RootArgumentKind kind,std::uint64_t address)noexcept{
+    if(index>=first||!address)return;
+    switch(kind){
+     case RootArgumentKind::Table:list->SetComputeRootDescriptorTable(index,{address});break;
+     case RootArgumentKind::CBV:list->SetComputeRootConstantBufferView(index,address);break;
+     case RootArgumentKind::SRV:list->SetComputeRootShaderResourceView(index,address);break;
+     case RootArgumentKind::UAV:list->SetComputeRootUnorderedAccessView(index,address);break;
+     default:break;
+    }
+   }
+  } replay{list,first_};
+  list->SetComputeRootSignature(root_.Get());bindings.arguments.Replay(replay);list->SetPipelineState(pipeline_.Get());
+  list->SetComputeRoot32BitConstants(first_+1,5,constants5,0);
+  list->SetComputeRootUnorderedAccessView(first_+4,uav);
+  list->SetComputeRootUnorderedAccessView(first_+5,uav2);
   list->Dispatch(x,y,1);
   return bindings.Restore(list);
  }

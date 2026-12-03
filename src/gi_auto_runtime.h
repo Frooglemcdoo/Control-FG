@@ -194,6 +194,58 @@ inline void Leave(const gi_native_render_scope::Scope& scope,bool)noexcept {
   pending={};
  }
 }
+// R552 CHAR OVERLAY: on a native 1-ray frame, trace CHAR RAYS extra rays on
+// character pixels (R551 full-body mask, dilated 3 px) right before the game's
+// own ray. Each pass reuses the game's hit buffers (slice 0) and is copied into
+// the mod's store before the next pass; the game's own ray then overwrites
+// slice 0 for the whole frame as usual. NativePost shades the stored hits.
+inline std::atomic<unsigned long long> overlayRecorded{0},overlaySkipped{0};
+inline void CharOverlaySkip(const char* reason)noexcept{const auto n=++overlaySkipped;if(n<=8||n%1800==0)Log("CHAR_OVERLAY_R552 skipped=%s count=%llu",reason,n);}
+inline void CharOverlay(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RAYS_DESC* desc,ID3D12StateObject* state,UINT64 frame)noexcept {
+ const UINT k=char_gi::rays.load(std::memory_order_relaxed);
+ if(k!=4u&&k!=6u&&k!=8u&&k!=10u)return;
+ const auto mask=char_gi::buffer.load(std::memory_order_acquire);
+ if(!mask||GetTickCount64()-char_gi::lastTick.load(std::memory_order_acquire)>=250ull)return CharOverlaySkip("mask_stale");
+ try {
+  // Only the game's GI state object carries the character raygen export.
+  Microsoft::WRL::ComPtr<ID3D12StateObjectProperties> props;if(FAILED(state->QueryInterface(IID_PPV_ARGS(&props))))return;
+  const void* identifier=props->GetShaderIdentifier(gi_reuse::D3D12AutoRaygenAugment::CharExport);if(!identifier)return;
+  gi_reuse::ComputeBindingSnapshot bindings;UINT64 ignored=0;
+  if(!native_lighting::gi_compute_hooks::Capture(list,bindings,ignored)||bindings.rays.Get()!=state)return CharOverlaySkip("bindings");
+  auto bundle=native_lighting::gi_auto_prepare::ForRoot(bindings.root.Get());if(!bundle||!bundle->charOverlayReady)return CharOverlaySkip("pipelines");
+  const auto dispatch=native_lighting::rt_shadow_capture::Lookup(list).dispatch;if(!dispatch)return CharOverlaySkip("dispatch");
+  Microsoft::WRL::ComPtr<ID3D12Device> device;if(FAILED(list->GetDevice(IID_PPV_ARGS(&device))))return CharOverlaySkip("device");
+  const UINT w=desc->Width,h=desc->Height;bool created=false;
+  const auto store=bundle->OverlayStore(device.Get(),w,h,&created);if(!store)return CharOverlaySkip("store_allocation");
+  if(created)Log("CHAR_OVERLAY_R552 store width=%u height=%u bytes=%llu",w,h,bundle->overlayBytes);
+  const UINT capacity=gi_reuse::D3D12AutoPipelineBundle::OverlayCapacity(w,h,k);
+  D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;b.UAV.pResource=nullptr;
+  native_lighting::gi_compute_hooks::Mute mute;
+  bool ok=true;
+  {const UINT reset[5]={0u,0u,k,w,h};ok=bundle->charCopy.RecordOverlay(list,bindings,1,1,store,store,reset,true);}
+  list->ResourceBarrier(1,&b);
+  for(UINT p=0;ok&&p<k;++p){
+   unsigned char record[96]{};
+   std::memcpy(record,identifier,D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES);
+   std::memcpy(record+32,&mask,8);
+   const UINT selection[5]={p,UINT(frame),k,0u,UINT(frame)};std::memcpy(record+40,selection,sizeof(selection));
+   std::memcpy(record+88,&mask,8);
+   const auto address=bundle->OverlayRecord(device.Get(),record,sizeof(record));if(!address){ok=false;break;}
+   auto pass=*desc;pass.RayGenerationShaderRecord={address,sizeof(record)};
+   dispatch(list,&pass);
+   list->ResourceBarrier(1,&b);
+   const UINT constants[5]={1u|(capacity<<4),p,k,w,h};
+   ok=bundle->charCopy.RecordOverlay(list,bindings,(w+7)/8,(h+15)/16,store,store,constants,true);
+   list->ResourceBarrier(1,&b);
+  }
+  bindings.Restore(list);
+  if(!ok)return CharOverlaySkip("record");
+  char_gi::overlayStore.store(store,std::memory_order_relaxed);char_gi::overlayRays.store(k,std::memory_order_relaxed);
+  char_gi::overlayWidth.store(w,std::memory_order_relaxed);char_gi::overlayHeight.store(h,std::memory_order_relaxed);
+  char_gi::overlayFrame.store(frame,std::memory_order_release);
+  const auto n=++overlayRecorded;if(n<=4||n%600==0)Log("CHAR_OVERLAY_R552 traced=1 rays=%u capacity=%u width=%u height=%u frame=%llu count=%llu",k,capacity,w,h,frame,n);
+ }catch(...){CharOverlaySkip("exception");}
+}
 inline bool Ray(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RAYS_DESC* desc,ID3D12StateObject* state)noexcept {
  if(control_diagnostics::BlocksOwnedGI(gi_scene_capture::Enabled()))return Skip(0,"diagnostics_active");
  if(halted.load())return false;
@@ -206,6 +258,10 @@ inline bool Ray(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RAYS_DESC*
  if(!scope.token||!scope.frame||scope.frame>UINT_MAX)return Skip(4,"native_render_scope_unavailable");
  UINT rays=0,pass=0,passes=0;
  if(!Provider("g_uRTDiffuseRayCount",rays))return Skip(5,"ray_count_provider");
+ if(rays==1u){
+  UINT p1=0,ps1=0; // R552: the game's own 1-ray GI stays; add character rays first
+  if(Provider("g_uDGIPass",p1)&&p1==0&&Provider("g_uDGIPassCount",ps1)&&ps1==1)CharOverlay(list,desc,state,scope.frame);
+ }
  if(rays!=10&&rays!=4&&rays!=2)return Skip(6,"ray_count_not_two_four_or_ten");
  // A native 2-ray frame (startup, RR not yet full) has no matching evaluator.
  // Taking it halts Owned GI for the session, so only accept 2 rays when 2 was
@@ -334,9 +390,11 @@ inline bool NativePost(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z)noex
   despeckle=fix==1u;history=fix==2u;
  }
  // R546 CHAR GI: needs a character mask written by RR within the last 250 ms.
- const bool charWanted=char_gi::mode.load(std::memory_order_relaxed)!=0u&&char_gi::buffer.load(std::memory_order_acquire)!=0&&
+ const bool overlay=char_gi::overlayFrame.load(std::memory_order_acquire)==gi_native_render_scope::current.frame&&gi_native_render_scope::current.frame!=0&&
+  (char_gi::overlayWidth.load(std::memory_order_relaxed)+7u)/8u==x&&(char_gi::overlayHeight.load(std::memory_order_relaxed)+15u)/16u==y; // R552
+ const bool charWanted=!overlay&&char_gi::mode.load(std::memory_order_relaxed)!=0u&&char_gi::buffer.load(std::memory_order_acquire)!=0&&
   GetTickCount64()-char_gi::lastTick.load(std::memory_order_acquire)<250ull;
- if((!despeckle&&!history&&!charWanted)||!list||z!=1||native_lighting::gi_compute_hooks::Muted())return false;
+ if((!despeckle&&!history&&!charWanted&&!overlay)||!list||z!=1||native_lighting::gi_compute_hooks::Muted())return false;
  UINT mode=0,modeBytes=sizeof(mode);
  if(FAILED(list->GetPrivateData(native_lighting::gi_evaluator::kMode,&modeBytes,&mode))||modeBytes!=sizeof(mode)||!mode)return false;
  gi_reuse::ComputeBindingSnapshot bindings;UINT64 ignored=0;
@@ -345,6 +403,16 @@ inline bool NativePost(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z)noex
  Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList4> cmd;if(FAILED(list->QueryInterface(IID_PPV_ARGS(&cmd))))return false;
  D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;b.UAV.pResource=nullptr;cmd->ResourceBarrier(1,&b);
  bool ok=false;
+ if(overlay&&bundle->charOverlayReady){ // R552: before despeckle/history so they see the result
+  char_gi::overlayFrame.store(0,std::memory_order_relaxed);
+  const UINT w=char_gi::overlayWidth.load(),h=char_gi::overlayHeight.load(),k=char_gi::overlayRays.load();
+  const UINT constants[5]={1u|(gi_reuse::D3D12AutoPipelineBundle::OverlayCapacity(w,h,k)<<4),0u,k,w,h};
+  const auto store=char_gi::overlayStore.load();bool shaded=false;
+  {native_lighting::gi_compute_hooks::Mute mute;shaded=bundle->charShade.RecordOverlay(cmd.Get(),bindings,x,y,store,store,constants,false);}
+  cmd->ResourceBarrier(1,&b);
+  const auto n=++char_gi::overlayShaded;if(n<=4||n%600==0)Log("CHAR_OVERLAY_R552 shaded=%u rays=%u count=%llu groups=%ux%u",unsigned(shaded),k,n,x,y);
+  ok=ok||shaded;
+ }
  if(despeckle&&!history&&bundle->despeckleReady){ // history already caps speckles
   {native_lighting::gi_compute_hooks::Mute mute;ok=bundle->despeckle.RecordNative(cmd.Get(),bindings,x,y);}
   const auto n=++gi_auto_capture::despeckled;if(n<=4||n%1200==0)Log("GI_DESPECKLE_R538 recorded=%u count=%llu groups=%ux%u",unsigned(ok),n,x,y);
