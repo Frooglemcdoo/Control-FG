@@ -214,7 +214,7 @@ public:
    bool ok=pipelines->charTile.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,address);
    list->ResourceBarrier(1,&all);
    if(ok)ok=pipelines->charApply.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,address);
-   const auto n=++char_gi::applied;if(n<=4||n%3600==0)Log("CHAR_GI_R546 recorded=%u path=owned mode=%u count=%llu",unsigned(ok),char_gi::mode.load(),n);
+   const auto n=++char_gi::applied;if(n<=4||n%600==0)Log("CHAR_GI_R546 recorded=%u path=owned mode=%u count=%llu",unsigned(ok),char_gi::mode.load(),n);
   }
   timing.Mark(list,3);
 #ifdef CONTROL_GI_REGIONAL

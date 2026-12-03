@@ -80,7 +80,7 @@ static void CharGIMaskBeforeEvaluation(ID3D12GraphicsCommandList* list,ID3D12Res
   char_gi::lastTick.store(GetTickCount64(),std::memory_order_release);
   if(!character){const auto n=++charGIMaskEmpty;if(n<=4||n%600==0)Log("CHAR_GI_MASK_EMPTY frame=%llu count=%llu reason=no_character_coverage",frame,n);}
   const auto n=++charGIMaskDispatches;
-  if(n<=4||n%3600==0)Log("CHAR_GI_MASK_DISPATCH frame=%llu count=%llu mode=%u coverage=%u width=%u height=%u",frame,n,mode,unsigned(character!=nullptr),width,height);
+  if(n<=4||n%600==0)Log("CHAR_GI_MASK_DISPATCH frame=%llu count=%llu mode=%u coverage=%u width=%u height=%u",frame,n,mode,unsigned(character!=nullptr),width,height);
  } __except(EXCEPTION_EXECUTE_HANDLER){
   Log("CHAR_GI_MASK_FAILED frame=%llu exception=0x%08lX rr_continues=1",frame,GetExceptionCode());
  }
