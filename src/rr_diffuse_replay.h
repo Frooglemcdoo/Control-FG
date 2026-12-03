@@ -149,6 +149,17 @@ static void RRDiffusePrepare(void* callback,void* table) noexcept {
         if(!prepared) {rrDiffuseStage.store(RRDiffuseStage::Idle);return;}
         std::uintptr_t source=0;memcpy(&source,c->replay.manager.data()+0x30,sizeof(source));
         size_t kept=0;UINT targets=0;unsigned foliageAccepted=0,foliageRejected=0;
+        // R551 CHAR BODY: the albedo filter below keeps only skin (2) and hair (5)
+        // draws, which dropped cloth before it reached the character mask (R546).
+        // Keep cloth (3) and eye (6) draws aside for the coverage replay only;
+        // the RR albedo replay is unchanged.
+        std::vector<control_rr_albedo::OpaqueBatch> maskExtra;std::vector<std::uint32_t> maskExtraIndices;std::vector<std::uint8_t> maskExtraKinds;
+        if(char_gi::MaskWanted())
+            for(size_t i=0;i<c->replay.batches.size();++i){
+                const auto family=c->replay.familyKinds[i];
+                if(family!=3&&family!=6)continue;
+                maskExtra.push_back(c->replay.batches[i]);maskExtraIndices.push_back(c->replay.sourceIndices[i]);maskExtraKinds.push_back(family);
+            }
         for(size_t i=0;i<c->replay.batches.size();++i) {
             const auto family=c->replay.familyKinds[i];
             if(control_rr::RRTexturedCharacterGuides && family!=2 && family!=5 && !(c->worldAlbedo && (family==1 || family==4)) &&
@@ -210,6 +221,15 @@ static void RRDiffusePrepare(void* callback,void* table) noexcept {
                 characterMix(static_cast<unsigned long long>(batch.instanceBufferIndex));
             }
         }
+        for(size_t i=0;i<maskExtraKinds.size();++i){
+            if(maskExtraKinds[i]<7)++familyCounts[maskExtraKinds[i]];
+            ++characterBatches;
+            if(maskExtra[i].instanceCount>0)characterInstances+=static_cast<unsigned long long>(maskExtra[i].instanceCount);
+            characterMix(static_cast<unsigned long long>(maskExtraIndices[i]));
+        }
+        {static std::atomic<unsigned long long> logged{0};const auto n=++logged;
+         if(char_gi::MaskWanted()&&(n<=4||n%600==0))
+          Log("CHAR_BODY_R551 frame=%llu skin=%u cloth=%u hair=%u eye=%u standard=%u mask_batches=%u",frame,familyCounts[2],familyCounts[3],familyCounts[5],familyCounts[6],familyCounts[1],characterBatches);}
         if(!characterBatches)characterFingerprint=0;
         for(UINT i=0;i<7;++i)c->familyCounts[i].store(familyCounts[i],std::memory_order_relaxed);
         c->characterBatches.store(characterBatches,std::memory_order_relaxed);
@@ -245,6 +265,11 @@ static void RRDiffusePrepare(void* callback,void* table) noexcept {
                 c->characterReplay.batches.push_back(c->replay.batches[i]);
                 c->characterReplay.sourceIndices.push_back(c->replay.sourceIndices[i]);
                 c->characterReplay.familyKinds.push_back(c->replay.familyKinds[i]);
+            }
+            for(size_t i=0;i<maskExtra.size();++i){
+                c->characterReplay.batches.push_back(maskExtra[i]);
+                c->characterReplay.sourceIndices.push_back(maskExtraIndices[i]);
+                c->characterReplay.familyKinds.push_back(maskExtraKinds[i]);
             }
             c->characterReplay.coverage.sourceBatches=c->replay.coverage.sourceBatches;
             c->characterReplay.coverage.replayBatches=static_cast<std::uint32_t>(c->characterReplay.batches.size());
