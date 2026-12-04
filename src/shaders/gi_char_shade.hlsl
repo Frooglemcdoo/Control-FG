@@ -52,6 +52,6 @@ void main(uint3 group:SV_GroupID,uint3 local:SV_GroupThreadID,uint3 id:SV_Dispat
  }
  if(valid==0u)return;
  const float4 current=g_rwtDiffuseGIColorTarget[id.xy];
- const float3 base=all(isfinite(current.rgb))?max(current.rgb,0):0;
- g_rwtDiffuseGIColorTarget[id.xy]=float4((base*float(n0)+sum)/float(n0+valid),1);
+ const float3 owned=all(isfinite(current.rgb))?max(current.rgb,0):0;
+ g_rwtDiffuseGIColorTarget[id.xy]=float4((owned*float(n0)+sum)/float(n0+valid),1);
 }
