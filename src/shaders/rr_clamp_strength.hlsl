@@ -6,6 +6,17 @@
 #ifndef FIREFLY_CLAMP
 #define FIREFLY_CLAMP 1.0
 #endif
+// R573 MATCHED_CLAMP: keep the raw reflection's per-pixel noise (what RR is
+// trained on) instead of the native per-pixel cap. Two parts:
+//  1. isolated-outlier cap: a pixel brighter than OUTLIER_K x the mean of its
+//     3x3 ring (brightest neighbour excluded) is scaled down to that level;
+//     lines and areas of highlight have bright neighbours and are untouched.
+//  2. energy match: one smooth factor per pixel, the native clamp's average
+//     energy loss over the 5x5 window (sum min(l,blur) / sum l), so overall
+//     brightness matches NATIVE without its per-pixel speckle.
+#ifndef OUTLIER_K
+#define OUTLIER_K 8.0
+#endif
 #ifndef TEMPORAL_WEIGHT
 #define TEMPORAL_WEIGHT 0.0
 #endif
@@ -43,6 +54,31 @@ void main(uint3 id: SV_DispatchThreadID) {
     c_clamped = c * pow(ratio, (float)FIREFLY_CLAMP);
   }
   float3 result = c_clamped;
+#ifdef MATCHED_CLAMP
+  {
+    uint w, h; source.GetDimensions(w, h);
+    const int2 hi = int2(int(w), int(h)) - 1;
+    float ringSum = 0.0, ringMax = 0.0, rawSum = 0.0, natSum = 0.0, rawMax = 0.0, natAtMax = 0.0;
+    [unroll] for (int dy = -2; dy <= 2; ++dy) {
+      [unroll] for (int dx = -2; dx <= 2; ++dx) {
+        if (dx == 0 && dy == 0) continue;
+        const float l = max(dot(source[clamp(p + int2(dx, dy), int2(0, 0), hi)], kLum), 0.0);
+        const float n = min(l, lum_b);
+        rawSum += l; natSum += n;
+        if (l > rawMax) { rawMax = l; natAtMax = n; }
+        if (abs(dx) <= 1 && abs(dy) <= 1) { ringSum += l; ringMax = max(ringMax, l); }
+      }
+    }
+    const float cap = (float)OUTLIER_K * (ringSum - ringMax) / 7.0;
+    const float3 cc = (lum_c > cap && lum_c > 0.0) ? c * (cap / lum_c) : c;
+    const float lc = max(dot(cc, kLum), 0.0);
+    // The brightest neighbour is left out of the energy sums too (a nearby outlier
+    // must not darken this pixel).
+    rawSum += lc - rawMax; natSum += min(lc, lum_b) - natAtMax;
+    const float factor = (rawSum > 1e-8) ? saturate(natSum / rawSum) : 1.0;
+    result = cc * factor;
+  }
+#endif
   static const float kTemporalWeight = TEMPORAL_WEIGHT;
   if (kTemporalWeight > 0.0) {
     float conf = (1.0 - (float)g_uCameraCut) * kTemporalWeight;

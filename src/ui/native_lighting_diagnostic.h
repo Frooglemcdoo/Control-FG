@@ -89,7 +89,7 @@ inline const wchar_t* ButtonLabel(unsigned index) noexcept {
 #endif
     if(index==kModeCount+15){
         const auto mode=control_rr_clamp::requestedMode.load();
-        return mode==control_rr_clamp::Mode::Native?L"CLAMP: NATIVE":mode==control_rr_clamp::Mode::Bypass?L"REF CLAMP: BYPASS":L"REF CLAMP: 60%";
+        return control_rr_clamp::Label(mode);
     }
     if(index==kModeCount+3&&gi_spot_trace::Enabled())return L"ARM GI TRACE";
 #ifdef CONTROL_RR_FOLIAGE_AUDIT

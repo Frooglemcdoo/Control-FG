@@ -18,8 +18,7 @@ inline void Close(HWND panel) noexcept {
 inline void Refresh(HWND panel) noexcept {
  SetWindowTextW(GetDlgItem(panel,1),control_rr::RRUserRequested()?L"RR: ON":L"RR: OFF");
  SetWindowTextW(GetDlgItem(panel,2),gi_evaluator::Enabled()?gi_evaluator::Label():gi_live_toggle::Label());
- const auto clamp=control_rr_clamp::requestedMode.load();
- SetWindowTextW(GetDlgItem(panel,3),clamp==control_rr_clamp::Mode::Native?L"REF CLAMP: NATIVE":clamp==control_rr_clamp::Mode::Bypass?L"REF CLAMP: BYPASS":L"REF CLAMP: 60%");
+ SetWindowTextW(GetDlgItem(panel,3),control_rr_clamp::Label(control_rr_clamp::requestedMode.load()));
  wchar_t text[64]{};const unsigned fixedRays=gi_auto_dispatch::LaunchRays();
  const unsigned rays=fixedRays?fixedRays:control_rr::GISampleRequested();
  if(fixedRays&&!gi_auto_dispatch::rayOverride.load()&&gi_auto_dispatch::autoRays.load())swprintf_s(text,L"GI RAYS: AUTO (%u)",rays);
@@ -75,7 +74,7 @@ inline void Capture(HWND panel) noexcept {
 }
 inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp) noexcept {
  if(message==WM_CREATE){
-  CreateWindowW(L"STATIC",L"CONTROLTOH R570",WS_CHILD|WS_VISIBLE,12,10,396,22,window,nullptr,selfModule,nullptr);
+  CreateWindowW(L"STATIC",L"CONTROLTOH R573",WS_CHILD|WS_VISIBLE,12,10,396,22,window,nullptr,selfModule,nullptr);
   // R570: GI, TEX BIAS and SPOT now come from the options menu (Global
   // Illumination, Ray Reconstruction, Enhanced Lighting); their F10 buttons are gone.
   static const int kept[]={1,3,15,5,6};
@@ -91,7 +90,8 @@ inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp)
   if(id!=6&&control_rr_capture_ui::Busy())return 0;
   if(id==1){std::lock_guard<std::recursive_mutex> lock(fgSettingsMutex);if(control_settings::Write(control_settings::Definition(control_settings::Key::RayReconstruction),!control_rr::RRUserRequested()))FGSettingsMarkSettingsDirty();}
   else if(id==2){if(gi_evaluator::Enabled())gi_evaluator::Toggle();else if(gi_live_toggle::ready.load())gi_live_toggle::Toggle();}
-  else if(id==3)control_rr_clamp::requestedMode.store(control_rr_clamp::Next(control_rr_clamp::requestedMode.load()));
+  else if(id==3){const auto next=control_rr_clamp::NextWithMatched(control_rr_clamp::requestedMode.load());control_rr_clamp::requestedMode.store(next);
+   Log("REF_CLAMP_R573 mode=%u strength=%u",unsigned(next),control_rr_clamp::RuntimeRequested());}
   else if(id==4&&gi_auto_dispatch::LaunchRays()){ // R533: 4 -> 2 -> 1 -> AUTO -> 4
    const bool isAuto=!gi_auto_dispatch::rayOverride.load()&&gi_auto_dispatch::autoRays.load();
    const UINT now=gi_auto_dispatch::rayOverride.load();

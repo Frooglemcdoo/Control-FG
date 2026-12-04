@@ -11,6 +11,38 @@
     [
       " return Requested();",
       " const auto mode=requestedMode.load(std::memory_order_acquire);\n return mode==Mode::Native?100u:mode==Mode::Bypass?0u:Requested();"
+    ],
+    [
+      "inline std::atomic<bool> applied{true};\nenum class Mode : unsigned { Native, Override60, Bypass };\ninline std::atomic<Mode> requestedMode{Mode::Native};\n",
+      "inline std::atomic<bool> applied{true};\nenum class Mode : unsigned { Native, Override60, Bypass, Matched };\n// R573: MATCHED (raw noise + isolated-outlier cap + native energy match) runs as\n// clamp variant 1 under this internal strength code.\ninline constexpr unsigned kMatchedStrength = 1;\ninline std::atomic<Mode> requestedMode{Mode::Native};\n"
+    ],
+    [
+      " const auto mode=requestedMode.load(std::memory_order_acquire);\n return mode==Mode::Native?100u:mode==Mode::Bypass?0u:Requested();\n}\n",
+      " const auto mode=requestedMode.load(std::memory_order_acquire);\n return mode==Mode::Native?100u:mode==Mode::Bypass?0u:mode==Mode::Matched?kMatchedStrength:Requested();\n}\n"
+    ],
+    [
+      "}\ninline constexpr unsigned VariantCount=1;\ninline int Variant(unsigned v) noexcept {return v==kReflectionDetailPercent?0:-1;}\ninline bool Admit(bool scoped,bool listMatches,bool originalObserved,bool variantReady,unsigned dispatchCount) noexcept {\n",
+      "}\ninline constexpr unsigned VariantCount=2;\ninline int Variant(unsigned v) noexcept {return v==kReflectionDetailPercent?0:v==kMatchedStrength?1:-1;}\n// F10 cycle (Next() keeps the original three for the other panels):\n// NATIVE -> 60% -> BYPASS -> MATCHED -> NATIVE.\ninline Mode NextWithMatched(Mode mode) noexcept {\n return mode==Mode::Native?Mode::Override60:mode==Mode::Override60?Mode::Bypass:mode==Mode::Bypass?Mode::Matched:Mode::Native;\n}\ninline const wchar_t* Label(Mode mode) noexcept {\n return mode==Mode::Native?L\"REF CLAMP: NATIVE\":mode==Mode::Bypass?L\"REF CLAMP: BYPASS\":mode==Mode::Matched?L\"REF CLAMP: MATCHED\":L\"REF CLAMP: 60%\";\n}\ninline bool Admit(bool scoped,bool listMatches,bool originalObserved,bool variantReady,unsigned dispatchCount) noexcept {\n"
+    ]
+  ],
+  "src/rr_clamp_variants.in.h": [
+    [
+      "#include \"rr_clamp_fixed.h\"\n#include \"../src/rr_clamp_strength_policy.h\"\n",
+      "#include \"rr_clamp_fixed.h\"\n#include \"rr_clamp_matched.h\"\n#include \"../src/rr_clamp_strength_policy.h\"\n"
+    ],
+    [
+      "{kRRClampShaderFixed,sizeof(kRRClampShaderFixed)},\n};\n",
+      "{kRRClampShaderFixed,sizeof(kRRClampShaderFixed)},\n{kRRClampShaderMatched,sizeof(kRRClampShaderMatched)},\n};\n"
+    ]
+  ],
+  "src/shaders/rr_clamp_strength.hlsl": [
+    [
+      "#define FIREFLY_CLAMP 1.0\n#endif\n",
+      "#define FIREFLY_CLAMP 1.0\n#endif\n// R573 MATCHED_CLAMP: keep the raw reflection's per-pixel noise (what RR is\n// trained on) instead of the native per-pixel cap. Two parts:\n//  1. isolated-outlier cap: a pixel brighter than OUTLIER_K x the mean of its\n//     3x3 ring (brightest neighbour excluded) is scaled down to that level;\n//     lines and areas of highlight have bright neighbours and are untouched.\n//  2. energy match: one smooth factor per pixel, the native clamp's average\n//     energy loss over the 5x5 window (sum min(l,blur) / sum l), so overall\n//     brightness matches NATIVE without its per-pixel speckle.\n#ifndef OUTLIER_K\n#define OUTLIER_K 8.0\n#endif\n"
+    ],
+    [
+      "  float3 result = c_clamped;\n  static const float kTemporalWeight = TEMPORAL_WEIGHT;\n",
+      "  float3 result = c_clamped;\n#ifdef MATCHED_CLAMP\n  {\n    uint w, h; source.GetDimensions(w, h);\n    const int2 hi = int2(int(w), int(h)) - 1;\n    float ringSum = 0.0, ringMax = 0.0, rawSum = 0.0, natSum = 0.0, rawMax = 0.0, natAtMax = 0.0;\n    [unroll] for (int dy = -2; dy <= 2; ++dy) {\n      [unroll] for (int dx = -2; dx <= 2; ++dx) {\n        if (dx == 0 && dy == 0) continue;\n        const float l = max(dot(source[clamp(p + int2(dx, dy), int2(0, 0), hi)], kLum), 0.0);\n        const float n = min(l, lum_b);\n        rawSum += l; natSum += n;\n        if (l > rawMax) { rawMax = l; natAtMax = n; }\n        if (abs(dx) <= 1 && abs(dy) <= 1) { ringSum += l; ringMax = max(ringMax, l); }\n      }\n    }\n    const float cap = (float)OUTLIER_K * (ringSum - ringMax) / 7.0;\n    const float3 cc = (lum_c > cap && lum_c > 0.0) ? c * (cap / lum_c) : c;\n    const float lc = max(dot(cc, kLum), 0.0);\n    // The brightest neighbour is left out of the energy sums too (a nearby outlier\n    // must not darken this pixel).\n    rawSum += lc - rawMax; natSum += min(lc, lum_b) - natAtMax;\n    const float factor = (rawSum > 1e-8) ? saturate(natSum / rawSum) : 1.0;\n    result = cc * factor;\n  }\n#endif\n  static const float kTemporalWeight = TEMPORAL_WEIGHT;\n"
     ]
   ]
 }

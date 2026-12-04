@@ -18,7 +18,7 @@ inline void Refresh(HWND panel) noexcept {
  wchar_t text[64]{};const unsigned rays=control_rr::GISampleRequested();
  if(rays)swprintf_s(text,L"GI RAYS: %u",rays);else wcscpy_s(text,L"GI RAYS: NATIVE");SetWindowTextW(GetDlgItem(panel,4),text);
  const auto clamp=control_rr_clamp::requestedMode.load();
- SetWindowTextW(GetDlgItem(panel,5),clamp==control_rr_clamp::Mode::Native?L"CLAMP: NATIVE":clamp==control_rr_clamp::Mode::Bypass?L"CLAMP: BYPASS":L"CLAMP: 60%");
+ SetWindowTextW(GetDlgItem(panel,5),control_rr_clamp::Label(clamp));
  const unsigned spec=specularSampleChoice.load();if(spec)swprintf_s(text,L"SPEC: %u",spec);else wcscpy_s(text,L"SPEC: NATIVE");SetWindowTextW(GetDlgItem(panel,6),text);
  SetWindowTextW(GetDlgItem(panel,7),UsesNativeBlendProjection(mode)?L"RAYS: PROJECTION":L"RAYS: EMITTER");
  SetWindowTextW(GetDlgItem(panel,8),NativeBlendMapGuard(mode)?L"MAP GUARD: ON":L"MAP GUARD: OFF");
