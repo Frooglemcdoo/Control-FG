@@ -35,7 +35,7 @@ inline void Refresh(HWND panel) noexcept {
  {static const wchar_t* const pre[]={L"GI PRE-CLEAN: OFF",L"GI PRE-CLEAN: ALL",L"GI PRE-CLEAN: CHARS"};
   SetWindowTextW(GetDlgItem(panel,14),pre[char_gi::preclean.load()%3u]);}
  SetWindowTextW(GetDlgItem(panel,15),control_rr::rrUserHairMask.load()?L"HAIR RR MASK: ON":L"HAIR RR MASK: OFF");
- {const unsigned r=char_gi::rays.load();wchar_t text[32];if(r)swprintf_s(text,L"CHAR RAYS: %u",r);else wcscpy_s(text,L"CHAR RAYS: OFF");SetWindowTextW(GetDlgItem(panel,16),text);}
+ {const unsigned r=char_gi::rays.load();wchar_t text[32];if(r&&char_gi::worldRays.load())wcscpy_s(text,L"CHAR RAYS: 4 (WORLD 2)");else if(r)swprintf_s(text,L"CHAR RAYS: %u",r);else wcscpy_s(text,L"CHAR RAYS: OFF");SetWindowTextW(GetDlgItem(panel,16),text);}
  SetWindowTextW(GetDlgItem(panel,12),gi_auto_capture::history.load()?L"GI HISTORY: ON":L"GI HISTORY: OFF");
  SetWindowTextW(GetDlgItem(panel,10),gi_auto_capture::halfRes.load()?L"GI RES: HALF (1/4 RAYS)":L"GI RES: FULL");
  SetWindowTextW(GetDlgItem(panel,5),control_rr_capture_ui::Busy()?L"CAPTURE: RECORDING":L"CAPTURE MOTION");

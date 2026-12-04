@@ -43,11 +43,12 @@ inline UINT LaunchRays()noexcept {
  if(gi_auto_capture::giMode.load(std::memory_order_relaxed)>=3u)return 1u; // R538 native GI modes
  const UINT forced=rayOverride.load(std::memory_order_relaxed);
  const UINT chosen=forced?forced:(autoRays.load(std::memory_order_relaxed)?AutoRays(rays):rays);
- // R564 CHAR RAYS (guided owned path): GI MODE AVERAGE with 2/4 rays launches 10
- // slices; Jesse/NPC pixels trace CHAR RAYS of them, every other pixel `chosen`.
+ // R565 CHAR RAYS (guided owned path): GI MODE AVERAGE with 2 rays launches 4
+ // slices (a proven live ray count; 10 freezes the game, see R549/R552);
+ // Jesse/NPC pixels trace all 4, every other pixel 2.
  const UINT charRays=char_gi::rays.load(std::memory_order_relaxed);
- if(charRays>chosen&&(chosen==2u||chosen==4u)&&gi_auto_capture::giMode.load(std::memory_order_relaxed)==2u){
-  char_gi::worldRays.store(chosen,std::memory_order_relaxed);return 10u;
+ if(charRays>chosen&&chosen==2u&&gi_auto_capture::giMode.load(std::memory_order_relaxed)==2u){
+  char_gi::worldRays.store(chosen,std::memory_order_relaxed);return 4u;
  }
  char_gi::worldRays.store(0,std::memory_order_relaxed);
  return chosen;
