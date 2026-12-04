@@ -18,6 +18,7 @@ inline constexpr unsigned kGIModes=5;
 inline std::atomic<unsigned long long> despeckled{0};
 // R540 F10 GI HISTORY (default on): temporal accumulation before the denoiser.
 inline std::atomic<bool> history{true};
+inline std::atomic<unsigned> historySplit{0}; // R572 test: 0 cap+blend, 1 cap only, 2 blend only (owned path)
 // R541 F10 NATIVE GI FIX, used when GI is set to NATIVE (the game's original GI):
 // 0 off, 1 despeckle (single-pixel outlier cap), 2 despeckle + history.
 inline std::atomic<unsigned> nativeFix{1};

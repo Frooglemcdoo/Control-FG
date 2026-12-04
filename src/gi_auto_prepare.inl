@@ -41,6 +41,9 @@ inline void Observe(ID3D12Device* device,const D3D12_COMPUTE_PIPELINE_STATE_DESC
    const HRESULT dh=bundle->despeckle.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kDespeckle,sizeof(gi_auto_shader::kDespeckle)});
    bundle->despeckleReady=SUCCEEDED(dh);
    const HRESULT th=bundle->history.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kHistory,sizeof(gi_auto_shader::kHistory)},false,true);
+   {HRESULT sh=bundle->historyCap.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kHistoryCap,sizeof(gi_auto_shader::kHistoryCap)},false,true);
+    if(SUCCEEDED(sh))sh=bundle->historyBlend.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kHistoryBlend,sizeof(gi_auto_shader::kHistoryBlend)},false,true);
+    bundle->historySplitReady=SUCCEEDED(sh);Log("GI_HISTORY_SPLIT_R572 ready=%u hr=0x%08lX",unsigned(bundle->historySplitReady),static_cast<unsigned long>(sh));}
    HRESULT ch=bundle->charTile.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kCharTile,sizeof(gi_auto_shader::kCharTile)},false,true);
    if(SUCCEEDED(ch))ch=bundle->charApply.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kCharApply,sizeof(gi_auto_shader::kCharApply)},false,true);
    if(SUCCEEDED(ch))ch=bundle->charClamp.Initialize(device,desc->pRootSignature,bytes,n,{gi_auto_shader::kCharClamp,sizeof(gi_auto_shader::kCharClamp)},false,true);

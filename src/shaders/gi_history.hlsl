@@ -6,6 +6,8 @@
 // TAA rule that limits ghosting), cap this frame's sample at 4x the robust
 // neighbour level (speckles), then blend 20% new / 80% history.
 // Only native bindings plus the history buffer (u1 space19) are used.
+// R572 test split: GI_HISTORY_NO_BLEND = cap only (history buffer still
+// written), GI_HISTORY_NO_CAP = blend only.
 Texture2D<float4> g_tGBuffer1 : register(t0, space0);
 Texture2D<float4> g_tLinearDepth : register(t2, space0);
 Texture2D<float4> g_tClipDepth : register(t3, space0);
@@ -96,13 +98,16 @@ void main(uint3 group:SV_GroupID,uint3 local:SV_GroupThreadID,uint3 id:SV_Dispat
   const float3 v=tile[c+dy*10+dx];sum+=v;sum2+=v*v;
   if(dx!=0||dy!=0){const float l=MaxChannel(v);levels+=l;top=max(top,l);}
  }
+#ifndef GI_HISTORY_NO_CAP
  const float limit=4.0f*(levels-top)/7.0f+1e-4f;const float self=MaxChannel(cur);
  if(self>limit)cur*=limit/self;
+#endif
  const float3 mean=sum/9.0f,sigma=sqrt(max(sum2/9.0f-mean*mean,0.0f));
  const float depth=g_tLinearDepth.Load(int3(id.xy,0)).x;
  float3 result=cur;
  const GIFrozenReceiver rcv=GIFrozenDecodeReceiver(id.xy,g_tGBuffer1.Load(int3(id.xy,0)),depth,g_tClipDepth.Load(int3(id.xy,0)).x,giCB0);
  const uint pb=MatrixBase(w,h,slot^1u);
+#ifndef GI_HISTORY_NO_BLEND
  if(rcv.valid&&depth>0&&isfinite(depth)&&HGet(pb+8u).x==frame&&frame!=0u){
   float4x4 m;
   [unroll]for(uint r=0;r<4u;++r)m[r]=float4(asfloat(HGet(pb+r*2u)),asfloat(HGet(pb+r*2u+1u)));
@@ -119,6 +124,7 @@ void main(uint3 group:SV_GroupID,uint3 local:SV_GroupThreadID,uint3 id:SV_Dispat
    }
   }
  }
+#endif
  result=Finite(result);
  g_rwtDiffuseGIColorTarget[id.xy]=float4(result,1);
  HSet(slot*w*h+id.y*w+id.x,Pack(result,rcv.valid&&isfinite(depth)?depth:0.0f));

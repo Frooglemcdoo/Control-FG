@@ -35,6 +35,9 @@ if a.restir:
  stages.append(('Despeckle',ROOT/'src/shaders/gi_native_despeckle.hlsl','cs_6_0','main'))
  # R540: GI history (temporal accumulation before the denoiser/RR).
  stages.append(('History',ROOT/'src/shaders/gi_history.hlsl','cs_6_0','main'))
+ # R572: history split for testing (cap only / blend only).
+ stages.append(('HistoryCap',ROOT/'src/shaders/gi_history.hlsl','cs_6_0','main'))
+ stages.append(('HistoryBlend',ROOT/'src/shaders/gi_history.hlsl','cs_6_0','main'))
  # R546: CHAR GI (tile averages, then smooth/zero GI on character pixels).
  stages.append(('CharTile',ROOT/'src/shaders/gi_char_tile.hlsl','cs_6_0','main'))
  stages.append(('CharApply',ROOT/'src/shaders/gi_char_apply.hlsl','cs_6_0','main'))
@@ -54,7 +57,7 @@ if a.restir:
  stages.append(('CharShade',charShade,'cs_6_0','main'))
 arrays=[];manifest={}
 for name,source,target,entry in stages:
- binary=out/('gi-auto-'+name.lower()+'.dxil');command=[a.dxc,'-T',target,'-HV','2018','-O3','-WX','-I',str(ROOT/'src/shaders')]+(['-D','GI_HALF_RES=1'] if a.half_res else [])+(['-D','GI_UNGUIDED=1'] if a.unguided else [])+(['-D','GI_RAY_TMIN=%.5ff'%a.tmin] if a.tmin else [])+(['-D','GI_RAY_CLAMP_MEDIAN=1'] if a.median else [])+(['-D','GI_RAY_CLAMP_TRIM=1'] if a.trim else [])+(['-D','GI_PRECLEAN_CHAR=1'] if name.startswith('Preclean') else [])+(['-D','GI_GLOW=1'] if name in ('GlowLighting','GlowDespeckle') else [])+(['-D','GI_RESTIR=1'] if name in ('RestirLighting','Temporal','Spatial') else [])+(['-D','GI_RESTIR_SPATIAL=1'] if a.restir_spatial and name=='Temporal' else [])+(['-D','GI_RESTIR_LEAN=1'] if a.restir_lean and name in ('RestirLighting','Temporal','Spatial') else [])+[str(source),'-Fo',str(binary)]
+ binary=out/('gi-auto-'+name.lower()+'.dxil');command=[a.dxc,'-T',target,'-HV','2018','-O3','-WX','-I',str(ROOT/'src/shaders')]+(['-D','GI_HALF_RES=1'] if a.half_res else [])+(['-D','GI_UNGUIDED=1'] if a.unguided else [])+(['-D','GI_RAY_TMIN=%.5ff'%a.tmin] if a.tmin else [])+(['-D','GI_RAY_CLAMP_MEDIAN=1'] if a.median else [])+(['-D','GI_RAY_CLAMP_TRIM=1'] if a.trim else [])+(['-D','GI_PRECLEAN_CHAR=1'] if name.startswith('Preclean') else [])+(['-D','GI_HISTORY_NO_BLEND=1'] if name=='HistoryCap' else [])+(['-D','GI_HISTORY_NO_CAP=1'] if name=='HistoryBlend' else [])+(['-D','GI_GLOW=1'] if name in ('GlowLighting','GlowDespeckle') else [])+(['-D','GI_RESTIR=1'] if name in ('RestirLighting','Temporal','Spatial') else [])+(['-D','GI_RESTIR_SPATIAL=1'] if a.restir_spatial and name=='Temporal' else [])+(['-D','GI_RESTIR_LEAN=1'] if a.restir_lean and name in ('RestirLighting','Temporal','Spatial') else [])+[str(source),'-Fo',str(binary)]
  if entry:command+=['-E',entry]
  subprocess.run(command,check=True)
  if name=='Lighting' and a.r495:

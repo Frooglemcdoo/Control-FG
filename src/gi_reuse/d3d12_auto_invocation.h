@@ -257,8 +257,10 @@ public:
    if(created)Log("GI_HISTORY_R540 buffer width=%u height=%u bytes=%llu",width,height,D3D12AutoPipelineBundle::HistoryBytes(width,height));
    if(address){
     D3D12_RESOURCE_BARRIER all{};all.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;all.UAV.pResource=nullptr;list->ResourceBarrier(1,&all);
-    const bool ok=pipelines->history.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,address);
-    const auto n=++gi_auto_capture::historyRecorded;if(n<=2||n%3600==0)Log("GI_HISTORY_R540 recorded=%u path=owned count=%llu",unsigned(ok),n);
+    const unsigned split=pipelines->historySplitReady?gi_auto_capture::historySplit.load(std::memory_order_relaxed)%3u:0u;
+    auto& pass=split==1u?pipelines->historyCap:split==2u?pipelines->historyBlend:pipelines->history;
+    const bool ok=pass.Record(list,bindings,target,training.Get(),width,height,step,capacity,false,0,0,false,textureMipOne_,false,false,address);
+    const auto n=++gi_auto_capture::historyRecorded;if(n<=2||n%3600==0)Log("GI_HISTORY_R540 recorded=%u path=owned split=%u count=%llu",unsigned(ok),split,n);
    }
   }
   // R546 CHAR GI on the owned path (2/4 rays).

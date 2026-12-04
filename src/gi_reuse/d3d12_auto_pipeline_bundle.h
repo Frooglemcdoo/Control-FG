@@ -30,6 +30,7 @@ public:
  // R540 GI history: pipeline and its buffer (2 colour+depth slots, 8 B/px, plus
  // two matrix records). Grid dims are rounded up to whole 8x16 groups.
  D3D12AutoEvaluator history;
+ D3D12AutoEvaluator historyCap,historyBlend;bool historySplitReady=false; // R572 test split
  // R546 CHAR GI: tile average + apply on character pixels (shared buffer at u1 space19).
  D3D12AutoEvaluator charTile,charApply,charClamp;
  bool charGIReady=false;

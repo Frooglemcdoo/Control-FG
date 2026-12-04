@@ -36,7 +36,8 @@ inline void Refresh(HWND panel) noexcept {
   SetWindowTextW(GetDlgItem(panel,14),pre[char_gi::preclean.load()%3u]);}
  SetWindowTextW(GetDlgItem(panel,15),control_rr::rrUserHairMask.load()?L"HAIR RR MASK: ON":L"HAIR RR MASK: OFF");
  {const unsigned r=char_gi::rays.load();wchar_t text[32];if(r)swprintf_s(text,L"CHAR RAYS: %u",r);else wcscpy_s(text,L"CHAR RAYS: OFF");SetWindowTextW(GetDlgItem(panel,16),text);}
- SetWindowTextW(GetDlgItem(panel,12),gi_auto_capture::history.load()?L"GI HISTORY: ON":L"GI HISTORY: OFF");
+ {static const wchar_t* const hs[]={L"GI HISTORY: BOTH",L"GI HISTORY: CAP ONLY",L"GI HISTORY: BLEND ONLY"};
+  SetWindowTextW(GetDlgItem(panel,12),gi_auto_capture::history.load()?hs[gi_auto_capture::historySplit.load()%3u]:L"GI HISTORY: OFF");}
  SetWindowTextW(GetDlgItem(panel,10),gi_auto_capture::halfRes.load()?L"GI RES: HALF (1/4 RAYS)":L"GI RES: FULL");
  SetWindowTextW(GetDlgItem(panel,5),control_rr_capture_ui::Busy()?L"CAPTURE: RECORDING":L"CAPTURE MOTION");
  SetWindowTextW(GetDlgItem(panel,6),L"PACKAGE CAPTURE");
@@ -75,10 +76,11 @@ inline void Capture(HWND panel) noexcept {
 }
 inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp) noexcept {
  if(message==WM_CREATE){
-  CreateWindowW(L"STATIC",L"CONTROLTOH R570",WS_CHILD|WS_VISIBLE,12,10,396,22,window,nullptr,selfModule,nullptr);
+  CreateWindowW(L"STATIC",L"CONTROLTOH R572",WS_CHILD|WS_VISIBLE,12,10,396,22,window,nullptr,selfModule,nullptr);
   // R570: GI, TEX BIAS and SPOT now come from the options menu (Global
   // Illumination, Ray Reconstruction, Enhanced Lighting); their F10 buttons are gone.
-  static const int kept[]={1,3,15,5,6};
+  // R572: GI HISTORY is back as a test switch: OFF -> BOTH -> CAP ONLY -> BLEND ONLY -> OFF.
+  static const int kept[]={1,3,15,12,5,6};
   for(int k=0;k<int(sizeof(kept)/sizeof(kept[0]));++k){const int i=kept[k];auto b=CreateWindowW(L"BUTTON",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,12+(k%2)*200,40+(k/2)*42,192,34,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(i)),selfModule,nullptr);SendMessageW(b,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);}
   CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,172,396,24,window,reinterpret_cast<HMENU>(19),selfModule,nullptr);
   CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,200,396,36,window,reinterpret_cast<HMENU>(20),selfModule,nullptr);
@@ -105,7 +107,11 @@ inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp)
   else if(id==15){const unsigned next=control_rr::rrUserHairMask.load()?0u:1u;control_rr::rrUserHairMask.store(next);Log("HAIR_RR_MASK_R547 enabled=%u",next);}
   else if(id==14){static const char* const labels[]={"off","all","characters"};const unsigned next=(char_gi::preclean.load()+1u)%3u;char_gi::preclean.store(next);Log("PRECLEAN_R555 mode=%u label=%s",next,labels[next]);}
   else if(id==13){const unsigned next=(gi_auto_capture::nativeFix.load()+1u)%gi_auto_capture::kNativeFixes;gi_auto_capture::nativeFix.store(next);Log("GI_NATIVE_FIX_R541 mode=%u",next);}
-  else if(id==12){const bool next=!gi_auto_capture::history.load();gi_auto_capture::history.store(next);Log("GI_HISTORY_R540 enabled=%u",unsigned(next));}
+  else if(id==12){static const char* const names[]={"both","cap_only","blend_only"};
+   if(!gi_auto_capture::history.load()){gi_auto_capture::historySplit.store(0u);gi_auto_capture::history.store(true);}
+   else if(gi_auto_capture::historySplit.load()<2u)gi_auto_capture::historySplit.store(gi_auto_capture::historySplit.load()+1u);
+   else gi_auto_capture::history.store(false);
+   Log("GI_HISTORY_SPLIT_R572 enabled=%u split=%s",unsigned(gi_auto_capture::history.load()),names[gi_auto_capture::historySplit.load()%3u]);}
   else if(id==11){const unsigned next=(gi_auto_capture::giMode.load()+1u)%gi_auto_capture::kGIModes;
    gi_auto_capture::giMode.store(next);gi_auto_capture::restir.store(next!=2u);
    Log("GI_MODE_R538 mode=%u restir=%u launch_rays=%u",next,unsigned(next!=2u),gi_auto_dispatch::LaunchRays());}
