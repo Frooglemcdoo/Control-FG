@@ -384,6 +384,42 @@
       "group": "quality"
     },
     {
+      "key": "TexturePool",
+      "id": 10017,
+      "localizationKey": "TEXPOOL",
+      "label": "Texture Pool",
+      "description": "How much video memory the game may keep for textures. A larger pool keeps more high-detail textures loaded, so they stay sharp and are reloaded less while moving. Native follows the game's Texture Resolution setting. Ultra needs a 24 GB or larger GPU, High is for 16 GB cards, Medium for 12 GB cards and Low for 8 GB cards. If video memory runs short the mod lowers the pool by one step. Applies immediately.",
+      "type": "choice",
+      "default": 0,
+      "choices": [
+        {
+          "value": 0,
+          "label": "Native"
+        },
+        {
+          "value": 1,
+          "label": "Low (8 GB)"
+        },
+        {
+          "value": 2,
+          "label": "Medium (12 GB)"
+        },
+        {
+          "value": 3,
+          "label": "High (16 GB)"
+        },
+        {
+          "value": 4,
+          "label": "Ultra (24 GB+)"
+        }
+      ],
+      "storage": {
+        "section": "Visual",
+        "key": "TexturePool"
+      },
+      "group": "quality"
+    },
+    {
       "key": "VideoMemoryMonitor",
       "id": 10009,
       "localizationKey": "VRAM",

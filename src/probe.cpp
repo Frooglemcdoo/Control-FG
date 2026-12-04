@@ -877,12 +877,14 @@ inline void Present() noexcept {
 }
 }
 namespace streaming_adaptive {inline void Present() noexcept;}
+namespace texture_pool {inline void Present() noexcept;}
 namespace hitch_check {inline void Present() noexcept;}
 namespace frame_cost {inline void Present(unsigned long long) noexcept;}
 static void HookPresent() {
     control_gi_frames::Present();
     control_pacing::Present();
     streaming_adaptive::Present();
+    texture_pool::Present();
     hitch_check::Present();
     frame_cost::Present(presentCount.load());
     auto count = ++presentCount;
@@ -1293,6 +1295,7 @@ inline void Present() noexcept {
 }
 }
 static void NativeCpuPoll(unsigned long long present) noexcept { native_cpu::Poll(present); native_directstorage::Poll(present); native_loader_trace::Poll(present); native_loader_early::Poll(present); native_texture_contract::Poll(present); native_gpu_storage::Poll(present); }
+#include "texture_pool.h" // R571
 #include "frame_cost.h"
 #include "pt_reflection_loader.h"
 static const bool giPhaseFrameReaderRegistered=[] {gi_phase_audit::frameReader=[]() noexcept -> unsigned long long {unsigned long long frame=0;DWORD fault=0;return ReadEngineFrameSafe(&frame,&fault)?frame:0;};return true;}();

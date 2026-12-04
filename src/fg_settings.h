@@ -162,7 +162,7 @@ static void FGSettingsLoadSettings() noexcept {
     const unsigned int rawTarget = FGSettingsReadStored(control_settings::Key::DynamicTargetFps);
     const unsigned int manualTarget = ClampFGDynamicManualTargetFps(rawTarget);
     // R439: restore the explicit ray-count choice; missing/invalid values use Native.
-    for(auto key:{control_settings::Key::GlobalIlluminationSamples,control_settings::Key::GlobalIlluminationMode,control_settings::Key::EnhancedCharacterLighting,control_settings::Key::EnhancedLighting,control_settings::Key::FpsCounter}) {
+    for(auto key:{control_settings::Key::GlobalIlluminationSamples,control_settings::Key::GlobalIlluminationMode,control_settings::Key::TexturePool,control_settings::Key::EnhancedCharacterLighting,control_settings::Key::EnhancedLighting,control_settings::Key::FpsCounter}) {
         const auto& option=control_settings::Definition(key);
         const unsigned stored=FGSettingsReadStored(key);
         control_settings::Write(option,control_settings::Valid(option,int(stored))?stored:control_settings::Default(option),control_settings::WriteReason::Reset);

@@ -4,6 +4,7 @@
 #include "settings_schema.generated.h"
 #include "visual_settings_policy.h"
 #include "gi_profile.h"
+#include "texture_pool_state.h"
 
 // Renderer adapters only. UI metadata and the shared validation contract are
 // defined in settings_schema.json. Callers serialize access with fgSettingsMutex.
@@ -64,6 +65,7 @@ inline unsigned Read(Key key) {
     case Key::GlassReflections: return unsigned(PTReflectionUserRequested());
     case Key::TextureStreamingBudget: return GetFGTextureStreamingBudgetMs();
     case Key::TextureSharpening: return GetFGTextureSharpening();
+    case Key::TexturePool: return texture_pool::tier.load();
     case Key::DirectStorage: return unsigned(GetFGDirectStorageEnabled());
     case Key::VideoMemoryMonitor: return unsigned(IsFGVramMonitorEnabled());
     case Key::ExperimentalMultiFrameGeneration: return unsigned(IsRTX40MFGRequested());
@@ -124,6 +126,7 @@ inline bool Write(const Option& option, int value, WriteReason reason = WriteRea
         SetFGTextureStreamingBudgetMs(requested);
         break;
     case Key::TextureSharpening: SetFGTextureSharpening(requested); break;
+    case Key::TexturePool: texture_pool::tier.store(requested); break;
     case Key::DirectStorage: return false; // Confirmed restart dispatch owns this write; reset must not restart.
     case Key::VideoMemoryMonitor: SetFGVramMonitorEnabled(requested != 0); break;
     case Key::ExperimentalMultiFrameGeneration: slRtx40MfgRequested.store(requested); break;

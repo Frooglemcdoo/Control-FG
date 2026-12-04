@@ -48,7 +48,7 @@ function exercise(rtx40) {
     ]};
     const menu=context.window.__controlFG, rows=menu.rows(requireModule,nativeModel);
     const byId=Object.fromEntries(rows.map(row=>[row.m_iPropertyID,row]));
-    assert.equal(rows.length,rtx40?14:13); // R518 budget slider + R520 texture sharpening + R569 GI mode
+    assert.equal(rows.length,rtx40?15:14); // R518 budget slider + R520 texture sharpening + R569 GI mode + R571 texture pool
     assert(!byId[10004] && !byId[10005]);
     [10003,10007,10009,10012,10013,10014].concat(rtx40?[10010]:[]).forEach(id=>{
         assert.equal(byId[id].m_eDataType,0);
