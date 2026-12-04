@@ -75,7 +75,16 @@ void giAutoRaygen() {
   }
  }
  [loop]for(uint slot=0;slot<selection.rayCount;++slot) {
-  if(slot>=traced){materials[uint3(launch,slot)]=65534;GIStoreWeight(pixel,slot,-1.0f);continue;}
+  if(slot>=traced){
+   // R566: never leave a sentinel (65534) in the game's hit buffers for a valid
+   // receiver (R553 lesson; R549/R564/R565 froze). A mask-0 ray runs the native
+   // miss shader (valid miss record, nearly free); weight -1 makes Lighting skip it.
+   GIStoreWeight(pixel,slot,-1.0f);
+   RayDesc skip;skip.Origin=receiver.origin;skip.Direction=receiver.normal;skip.TMin=0;skip.TMax=asfloat(controls.x);
+   Payload skipPayload;skipPayload.slice=0x80000000u|slot;
+   TraceRay(scene,RAY_FLAG_NONE,0,0,2,0,skip,skipPayload);
+   continue;
+  }
   const uint rayIndex=(slot+rotation)%selection.rayCount;
   GIAutoDraw draw=GIAutoSamplePrepared(pixel,system[69].z,0,rayIndex,receiver.normal,prepared,selection);
   GIStoreWeight(pixel,slot,draw.weight);
