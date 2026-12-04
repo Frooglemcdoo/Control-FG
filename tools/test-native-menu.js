@@ -48,7 +48,7 @@ function exercise(rtx40) {
     ]};
     const menu=context.window.__controlFG, rows=menu.rows(requireModule,nativeModel);
     const byId=Object.fromEntries(rows.map(row=>[row.m_iPropertyID,row]));
-    assert.equal(rows.length,rtx40?13:12); // R518 budget slider + R520 texture sharpening
+    assert.equal(rows.length,rtx40?14:13); // R518 budget slider + R520 texture sharpening + R569 GI mode
     assert(!byId[10004] && !byId[10005]);
     [10003,10007,10009,10012,10013,10014].concat(rtx40?[10010]:[]).forEach(id=>{
         assert.equal(byId[id].m_eDataType,0);
@@ -119,6 +119,17 @@ function exercise(rtx40) {
     assert.equal(position('CFG_LIGHTING'),position('MENU_OPTIONS_RT_SPOT_CONTACT_SHADOW_QUALITY')+1);
     assert.equal(new Set(ordered).size,ordered.length);
     assert.equal(menu.order(rows).length,rows.length); // Missing native anchors retain all controls.
+    // R569: the game's Ray Tracing Samples Count hides only with RR on and Global Illumination New.
+    const giMode=byId[10016];assert(giMode&&giMode.m_eDataType===3&&giMode.m_value===1);
+    const samples={m_iPropertyID:40,m_strNameLocID:'MENU_OPTIONS_RT_SAMPLES_COUNT'};
+    const diffuse={m_iPropertyID:41,m_strNameLocID:'MENU_OPTIONS_RT_INDIRECT_DIFFUSE_QUALITY'};
+    const rrBefore=byId[10003].m_value;
+    byId[10003].m_value=1;
+    assert(!menu.order([samples,diffuse].concat(rows)).includes(samples));
+    assert(menu.order([samples,diffuse].concat(rows)).includes(diffuse));
+    giMode.m_value=0;assert(menu.order([samples].concat(rows)).includes(samples));
+    giMode.m_value=1;byId[10003].m_value=0;assert(menu.order([samples].concat(rows)).includes(samples));
+    byId[10003].m_value=rrBefore;
     assert.deepEqual(Object.keys(menu.confirmProps({})),[]); // Native checkboxes remain untouched.
     assert.equal(storage.m_value,1); // Creating/opening a native button cannot change the preference.
     // R511: clicking saves through the normal property path; no exit is requested.

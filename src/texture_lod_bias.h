@@ -6,10 +6,12 @@
 // checkpoint to rebuild the game's samplers). Comparison samplers and samplers
 // with a non-negative bias are never changed. Static root-signature samplers are
 // logged only.
+// R569: tied to RR (RR ON = MIN -0.5, RR OFF = native), see gi_profile.h.
 namespace texture_lod_bias {
 inline constexpr float kFloors[] = {-100.0f, -1.0f, -0.5f, 0.0f}; // index 0 = native
 inline constexpr unsigned kModes = 4;
-inline std::atomic<unsigned> mode{2}; // R531 default MIN -0.5 (helped grates, game uses -2.0)
+inline std::atomic<unsigned> mode{0}; // R569: set from RR (MIN -0.5 with RR ON, R531 helped grates; game uses -2.0)
+inline constexpr unsigned kRRMode = 2;
 inline std::atomic<unsigned> created{0}, clamped{0}, negative{0};
 inline std::atomic<int> minBiasCenti{1 << 20};
 using CreateSampler = void (STDMETHODCALLTYPE*)(ID3D12Device*, const D3D12_SAMPLER_DESC*, D3D12_CPU_DESCRIPTOR_HANDLE);
@@ -64,6 +66,7 @@ inline void Install(ID3D12Device* device) noexcept {
     const bool ok = native_lighting::PatchSlot(&table[22], reinterpret_cast<void*>(original), reinterpret_cast<void*>(&Hook));
     if (!ok) original = nullptr;
     Log("TEX_BIAS_R529 hook=%u", unsigned(ok));
+    Log("TEX_BIAS_R569 tied_to_rr=1 floor=%.2f", double(kFloors[mode.load() % kModes]));
 }
 inline unsigned ApplyLive() noexcept {
     if (!original) return 0;
@@ -101,4 +104,11 @@ inline void Report() noexcept {
     const int m = minBiasCenti.load();
     Log("TEX_BIAS_R529 created=%u negative=%u lowest=%.2f clamped=%u mode=%u floor=%.2f", c, negative.load(), m == (1 << 20) ? 0.0 : m / 100.0, clamped.load(), mode.load() % kModes, double(kFloors[mode.load() % kModes]));
 }
+inline void SetForRR(bool rr) noexcept {
+    const unsigned next = rr ? kRRMode : 0u;
+    if (mode.exchange(next) == next) return;
+    Log("TEX_BIAS_R569 rr=%u floor=%.2f", unsigned(rr), double(kFloors[next]));
+    ApplyLive();
 }
+}
+#include "gi_profile_runtime.h"

@@ -235,7 +235,11 @@ inline void ApplyVisualLightingSelection() noexcept {
         const unsigned revision=::control_visual::lightingRevision.load();
         if(appliedRevision.load()!=revision){
             const auto desired=::control_visual::lightingEnabled.load()?kNativeBlendDefaultMode:Mode::Native;
-            if(ModeAvailable(desired,readyMask.load(std::memory_order_acquire))){selection.Select(desired);appliedRevision=revision;}
+            if(ModeAvailable(desired,readyMask.load(std::memory_order_acquire))){
+                // R569: Enhanced Lighting ON = SPOT MIX 0.25m (mixed spot rays, 0.25 m apex).
+                if(::control_visual::lightingEnabled.load()){spotMixedRays.store(true,std::memory_order_relaxed);spotMixedVariant.store(0,std::memory_order_relaxed);}
+                selection.Select(desired);appliedRevision=revision;
+                Trace("enhanced_lighting_r569 enabled=%u spot_mix_m=0.25",unsigned(::control_visual::lightingEnabled.load()));}
         }
 }
 namespace spot_resolution_runtime { inline bool Observed(uint64_t state) noexcept; }

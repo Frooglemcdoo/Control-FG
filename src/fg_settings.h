@@ -138,7 +138,9 @@ static unsigned FGSettingsReadStored(control_settings::Key key) noexcept {
     return GetPrivateProfileIntW(option.section, option.storageKey, fallback, fgSettingsPath.c_str());
 }
 
+namespace gi_profile { inline void RegisterRuntime() noexcept; } // R569, gi_profile_runtime.h
 static void FGSettingsLoadSettings() noexcept {
+    gi_profile::RegisterRuntime();
     unsigned int expected = 0;
     if (!fgSettingsLoaded.compare_exchange_strong(expected, 1u)) return;
     if (!FGSettingsResolveSettingsPath()) {
@@ -160,7 +162,7 @@ static void FGSettingsLoadSettings() noexcept {
     const unsigned int rawTarget = FGSettingsReadStored(control_settings::Key::DynamicTargetFps);
     const unsigned int manualTarget = ClampFGDynamicManualTargetFps(rawTarget);
     // R439: restore the explicit ray-count choice; missing/invalid values use Native.
-    for(auto key:{control_settings::Key::GlobalIlluminationSamples,control_settings::Key::EnhancedCharacterLighting,control_settings::Key::EnhancedLighting,control_settings::Key::FpsCounter}) {
+    for(auto key:{control_settings::Key::GlobalIlluminationSamples,control_settings::Key::GlobalIlluminationMode,control_settings::Key::EnhancedCharacterLighting,control_settings::Key::EnhancedLighting,control_settings::Key::FpsCounter}) {
         const auto& option=control_settings::Definition(key);
         const unsigned stored=FGSettingsReadStored(key);
         control_settings::Write(option,control_settings::Valid(option,int(stored))?stored:control_settings::Default(option),control_settings::WriteReason::Reset);
@@ -179,6 +181,7 @@ static void FGSettingsLoadSettings() noexcept {
     control_rr::RRUserMarkPresetRestartRequired(false);
     control_rr::RRUserSetSpecularSignalMode(control_rr::RRSpecularSignalMode::NativeClamp);
     control_rr::RRUserRequest(rrEnabled);
+    gi_profile::Apply(rrEnabled); // R569: GI choice and TEX BIAS follow RR
     SetFGTextureStreamingBudgetMs(textureStreamingMs);
     SetFGVramMonitorEnabled(vramMonitorEnabled);
     PTReflectionUserRequest(FGSettingsReadStored(control_settings::Key::GlassReflections) != 0);

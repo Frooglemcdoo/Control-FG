@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include "settings_schema.generated.h"
 #include "visual_settings_policy.h"
+#include "gi_profile.h"
 
 // Renderer adapters only. UI metadata and the shared validation contract are
 // defined in settings_schema.json. Callers serialize access with fgSettingsMutex.
@@ -59,6 +60,7 @@ inline unsigned Read(Key key) {
     }
     case Key::RayReconstruction: return unsigned(control_rr::RRUserRequested());
     case Key::GlobalIlluminationSamples: return control_rr::GISampleRequested();
+    case Key::GlobalIlluminationMode: return unsigned(gi_profile::newGI.load());
     case Key::GlassReflections: return unsigned(PTReflectionUserRequested());
     case Key::TextureStreamingBudget: return GetFGTextureStreamingBudgetMs();
     case Key::TextureSharpening: return GetFGTextureSharpening();
@@ -109,8 +111,13 @@ inline bool Write(const Option& option, int value, WriteReason reason = WriteRea
     case Key::RayReconstruction:
         control_rr::RRUserMarkPresetRestartRequired(false);
         control_rr::RRUserRequest(requested != 0);
+        gi_profile::Apply(requested != 0); // R569: GI choice and TEX BIAS follow RR
         break;
     case Key::GlobalIlluminationSamples: control_rr::GISampleSelect(requested); break;
+    case Key::GlobalIlluminationMode:
+        gi_profile::newGI.store(requested != 0);
+        gi_profile::Apply(control_rr::RRUserRequested());
+        break;
     case Key::GlassReflections: PTReflectionUserRequest(requested != 0); break;
     case Key::TextureStreamingBudget:
         if (!ApplyTextureStreamingExperimental(requested)) return false;

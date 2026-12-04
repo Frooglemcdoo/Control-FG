@@ -32,7 +32,7 @@ inline bool PatchCommons(const std::string& input, const std::string& config, st
         "n=C(e,l.OptionsEventType.Enum,!0,this.props.sectionType,this.props.isPauseMenu),\"MENU_OPTIONS_ASSIST_MODE\"",
         "n=e.cfgDefinition&&e.cfgDefinition.presentation===\"slider\"?D(window.__controlFG.slider(e),l.OptionsEventType.Int,this.props.sectionType):C(e,l.OptionsEventType.Enum,!0,this.props.sectionType,this.props.isPauseMenu),e.cfgHeader?i.createElement(i.Fragment,{key:this.props.sectionType+e.m_iPropertyID},i.createElement(\"div\",{style:{position:\"relative\",zIndex:0}},i.createElement(f.default,{className:\"options-tab__group-header\",locId:e.cfgHeader})),n):\"MENU_OPTIONS_ASSIST_MODE\"")) return false;
     if (!ReplaceOnce(s, "t.default=function(e,t={}){if(!e)return e;let n=\"\";",
-        "t.default=function(e,t={}){if(!e)return e;if(e.indexOf(\"CFG_\")===0)return window.__controlFG.translate(e);let n=\"\";")) return false;
+        "t.default=window.__controlFGLoc=function(e,t={}){if(!e)return e;if(e.indexOf(\"CFG_\")===0)return window.__controlFG.translate(e);let n=\"\";")) return false;
     if (!ReplaceOnce(s, "let o=_.default[e.m_strNameLocID]||void 0,r=[],s=\"\";return",
         "let o=_.default[e.m_strNameLocID]||void 0,r=window.__controlFG.sliderLabels(e),s=window.__controlFG.suffix(e.m_strNameLocID);return")) return false;
     if (!ReplaceOnce(s, "e.sort((e,t)=>e.m_iPropertyID-t.m_iPropertyID),e.map(this.renderProperty)",

@@ -44,6 +44,16 @@
             return row;
         }).filter(function (row) { return !row.cfgDefinition.hidden && (row.cfgDefinition.visibility !== "rtx40" || cfg.rtx40); });
     }
+    function hiddenNative(row) {
+        if (!row || row.cfgDefinition) return false;
+        var rr = rowsByKey.RayReconstruction, gi = rowsByKey.GlobalIlluminationMode;
+        if (!rr || !gi || rr.m_value !== 1 || gi.m_value !== 1) return false;
+        var id = String(row.m_strNameLocID || ""), text = "";
+        try { if (typeof window.__controlFGLoc === "function") text = String(window.__controlFGLoc(id) || ""); } catch (e) { text = ""; }
+        var name = (id + " " + text).toLowerCase();
+        return name.indexOf("sample") !== -1 && /ray|rt_/.test(name) &&
+            !/diffuse|reflect|shadow|illumination|cfg_/.test(name);
+    }
     function nativeOptionEnabled(name) {
         if (!nativeModel) return false;
         var groups = ["m_vecBoolProperties", "m_vecEnumProperties", "m_vecIntProperties"];
@@ -213,6 +223,10 @@
             return rows;
         },
         order: function (allRows) {
+            // R569: with RR on and Global Illumination set to New, the mod sets
+            // its own GI ray count, so the game's Ray Tracing Samples Count row
+            // is hidden (its saved value is kept and returns with Legacy).
+            allRows = allRows.filter(function (row) { return !hiddenNative(row); });
             var nativeRows = allRows.filter(function (row) { return !row.cfgDefinition; });
             var customRows = allRows.filter(function (row) { return !!row.cfgDefinition; });
             var result = [], inserted = Object.create(null);

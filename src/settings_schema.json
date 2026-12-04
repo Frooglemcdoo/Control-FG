@@ -223,6 +223,39 @@
       "hidden": true
     },
     {
+      "key": "GlobalIlluminationMode",
+      "id": 10016,
+      "localizationKey": "GIMODE",
+      "label": "Global Illumination",
+      "description": "Choose how ray-traced indirect lighting is produced with Ray Reconstruction on. New uses the mod's guided 2-ray indirect lighting, which learns where light comes from in each area for more accurate bounce light with less noise; the game's Ray Tracing Samples Count is hidden because New sets its own ray count. Legacy uses the game's original indirect lighting and its Ray Tracing Samples Count.",
+      "type": "choice",
+      "default": 1,
+      "choices": [
+        {
+          "value": 0,
+          "label": "Legacy"
+        },
+        {
+          "value": 1,
+          "label": "New"
+        }
+      ],
+      "storage": {
+        "section": "RayReconstruction",
+        "key": "GIMode"
+      },
+      "requires": [
+        {
+          "key": "RayReconstruction",
+          "value": 1
+        }
+      ],
+      "nativeRequires": [
+        "MENU_OPTIONS_RT_INDIRECT_DIFFUSE_QUALITY"
+      ],
+      "group": "rayTracing"
+    },
+    {
       "key": "GlassReflections",
       "id": 10007,
       "localizationKey": "GLASS",
