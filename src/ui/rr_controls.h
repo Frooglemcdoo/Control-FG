@@ -75,10 +75,13 @@ inline void Capture(HWND panel) noexcept {
 }
 inline LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM wp,LPARAM lp) noexcept {
  if(message==WM_CREATE){
-  CreateWindowW(L"STATIC",L"CONTROLTOH R495 - CAPTURE FIX 1",WS_CHILD|WS_VISIBLE,12,10,396,22,window,nullptr,selfModule,nullptr);
-  for(int i=1;i<=16;++i){auto b=CreateWindowW(L"BUTTON",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,12+((i-1)%2)*200,40+((i-1)/2)*42,192,34,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(i)),selfModule,nullptr);SendMessageW(b,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);}
-  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,382,396,24,window,reinterpret_cast<HMENU>(19),selfModule,nullptr);
-  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,410,396,36,window,reinterpret_cast<HMENU>(20),selfModule,nullptr);
+  CreateWindowW(L"STATIC",L"CONTROLTOH R570",WS_CHILD|WS_VISIBLE,12,10,396,22,window,nullptr,selfModule,nullptr);
+  // R570: GI, TEX BIAS and SPOT now come from the options menu (Global
+  // Illumination, Ray Reconstruction, Enhanced Lighting); their F10 buttons are gone.
+  static const int kept[]={1,3,15,5,6};
+  for(int k=0;k<int(sizeof(kept)/sizeof(kept[0]));++k){const int i=kept[k];auto b=CreateWindowW(L"BUTTON",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,12+(k%2)*200,40+(k/2)*42,192,34,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(i)),selfModule,nullptr);SendMessageW(b,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);}
+  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,172,396,24,window,reinterpret_cast<HMENU>(19),selfModule,nullptr);
+  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,200,396,36,window,reinterpret_cast<HMENU>(20),selfModule,nullptr);
   Refresh(window);return 0;
  }
  if(message==WM_MOUSEACTIVATE)return MA_NOACTIVATE;
@@ -151,7 +154,7 @@ inline DWORD WINAPI ThreadProc(LPVOID) noexcept {
   if(now>=nextFind){auto found=FindFGGameWindow();nextFind=now+1000;
    if(found!=game){if(panel){Close(panel);DestroyWindow(panel);panel=nullptr;}game=found;}
   }
-  if(game&&!panel)panel=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,ClassName,L"ControlTOH rendering controls",WS_POPUP|WS_CLIPCHILDREN,0,0,416,460,game,nullptr,selfModule,nullptr);
+  if(game&&!panel)panel=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,ClassName,L"ControlTOH rendering controls",WS_POPUP|WS_CLIPCHILDREN,0,0,416,248,game,nullptr,selfModule,nullptr);
   const bool foreground=panel&&lighting_panel::Foreground(game,panel,GetForegroundWindow());
   if(foreground&&!registered)registered=RegisterHotKey(nullptr,hotkey,MOD_NOREPEAT,VK_F10)!=FALSE;
   if(!foreground&&registered){UnregisterHotKey(nullptr,hotkey);registered=false;}
@@ -166,28 +169,11 @@ inline DWORD WINAPI ThreadProc(LPVOID) noexcept {
    if(probeKey&&!probeHeld){probeVisible=!probeVisible;Log("GI_PROBE box_visible=%d",probeVisible?1:0);if(!probeVisible)gi_auto_box::Close();}
    probeHeld=probeKey;
    if(probeVisible&&game&&!gi_scene_capture::Enabled())gi_auto_box::Tick(game);}
-  // R497: Alt+PageUp toggles ReSTIR GI live (off = Trim3).
-  {static bool restirHeld=false;
-   const bool restirKey=foreground&&(GetAsyncKeyState(VK_MENU)&0x8000)&&(GetAsyncKeyState(VK_PRIOR)&0x8000);
-   // R505: cycle 5 taps -> 10 taps -> 10 taps + strict filter -> off -> 5 taps.
-   if(restirKey&&!restirHeld){
-    const bool on=gi_auto_capture::restir.load();const unsigned v=gi_auto_capture::restirVariant.load();
-#ifdef CONTROL_GI_RESTIR_LEAN
-    (void)v;gi_auto_capture::restir.store(!on);
-#else
-    if(!on){gi_auto_capture::restir.store(true);gi_auto_capture::restirVariant.store(0);}
-    else if(v<2)gi_auto_capture::restirVariant.store(v+1);
-    else gi_auto_capture::restir.store(false);
-#endif
-    static const char* names[]={"spatial_5","spatial_10","spatial_10_strict"};
-    const bool on2=gi_auto_capture::restir.load();
-    Log("GI_RESTIR enabled=%u mode=%s",unsigned(on2),on2?names[gi_auto_capture::restirVariant.load()%3]:"off");
-   }
-   restirHeld=restirKey;}
+  // R570: the R497 Alt+PageUp ReSTIR toggle is removed (GI mode comes from the options menu).
   render_fps::Tick(game,now);
   if(!panel)continue;
   if(!foreground){Close(panel);continue;}
-  if(open){Refresh(panel);RECT r{};GetClientRect(game,&r);POINT p{r.right>432?r.right-432:0,16};ClientToScreen(game,&p);RECT previous{};GetWindowRect(panel,&previous);const bool visible=IsWindowVisible(panel)!=FALSE;if(!visible||previous.left!=p.x||previous.top!=p.y)SetWindowPos(panel,HWND_TOP,p.x,p.y,416,460,SWP_NOACTIVATE|SWP_SHOWWINDOW|(visible?SWP_NOZORDER:0));if(GetForegroundWindow()==game||GetForegroundWindow()==panel)ClipCursor(nullptr);}
+  if(open){Refresh(panel);RECT r{};GetClientRect(game,&r);POINT p{r.right>432?r.right-432:0,16};ClientToScreen(game,&p);RECT previous{};GetWindowRect(panel,&previous);const bool visible=IsWindowVisible(panel)!=FALSE;if(!visible||previous.left!=p.x||previous.top!=p.y)SetWindowPos(panel,HWND_TOP,p.x,p.y,416,248,SWP_NOACTIVATE|SWP_SHOWWINDOW|(visible?SWP_NOZORDER:0));if(GetForegroundWindow()==game||GetForegroundWindow()==panel)ClipCursor(nullptr);}
  }
  gi_auto_box::Close();if(registered)UnregisterHotKey(nullptr,hotkey);KillTimer(nullptr,timer);if(panel){Close(panel);DestroyWindow(panel);}started=false;return 0;
 }

@@ -1,3 +1,10 @@
+// R570: GI MODE AVERAGE (the plain Lighting variant) writes the plain average
+// of the rays. The neighbour clamp scan and the R559 spread (GI CLAMP ON only)
+// are compiled out: with GI CLAMP OFF they changed nothing but still cost a
+// 24-neighbour scan, 48 weighted taps and two group syncs per pixel.
+#if !defined(GI_RESTIR)&&!defined(GI_GLOW)&&!defined(GI_HALF_RES)&&!defined(GI_PRECLEAN_CHAR)
+#define GI_AVERAGE_PLAIN 1
+#endif
 #define CONTROL_GI_REGIONAL 1
 // R449 paired evaluator: stratified mixture with balance weights on every ray.
 #define GI_SECONDARY_TERMS
@@ -200,7 +207,7 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
  GIAutoAuditWrite(auditIndex,scale*rawSum/float(selection.rayCount),scale*rawPeak/float(selection.rayCount),scale*radiance,scale*weightedPeak/float(selection.rayCount),peakPosition,peakWeight,peakMaterial,5|(alpha>0?2:0)|peakFlags,peakRay,covered);
  GIRedWrite(auditIndex,redA,redB,scale,selection.rayCount);
  GIRedTermsWrite(auditIndex,redTerms,selection.rayCount);
- #ifdef GI_RAY_CLAMP
+ #if defined(GI_RAY_CLAMP)&&!defined(GI_AVERAGE_PLAIN)
  gRayScale=scale/rayDivisor;gRayCount=selection.rayCount;
  gRayLevel=GIRayMaxChannel(scale*radiance);gRayPending=true;
  gSpDepth=isfinite(depth)&&depth>0?depth:0;gSpNormal=normalize(source.normal);
@@ -221,13 +228,13 @@ void EvaluatePixel(uint3 id, bool train, out GIAutoTraining bestTraining, out GI
 // its original selected pixel competes. Partial blocks include inactive lanes
 // in each barrier, with zero energy.
 groupshared uint blockSlot[2], blockWinner[2], score[128];
-#ifdef GI_RAY_CLAMP
+#if defined(GI_RAY_CLAMP)&&!defined(GI_AVERAGE_PLAIN)
 groupshared float rayLevel[128];
 #ifdef GI_GLOW
 RWByteAddressBuffer glow : register(u1, space19);
 #include "gi_glow_common.hlsl"
 #endif
-#ifndef GI_RESTIR
+#if !defined(GI_RESTIR)&&!defined(GI_AVERAGE_PLAIN)
 groupshared float3 spreadExcess[128],spreadNormal[128];
 groupshared float spreadDepth[128],spreadInv[128];
 float GISpreadWeight(int dx,int dy,float za,float zb,float3 na,float3 nb){
@@ -282,7 +289,7 @@ void main(uint3 dispatchId:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
  GIWorldGuideKey receiverKey;
  EvaluatePixel(id,slot!=0xffffffff,candidate,receiverKey);
  score[lane]=(candidate.valid&&receiverKey.valid)?asuint(candidate.energy):0;
-#ifdef GI_RAY_CLAMP
+#if defined(GI_RAY_CLAMP)&&!defined(GI_AVERAGE_PLAIN)
  rayLevel[lane]=gRayPending?gRayLevel:-1.0f;
 #endif
 #ifdef GI_HALF_RES
@@ -290,7 +297,7 @@ void main(uint3 dispatchId:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
  halfDepth[lane]=gHalfDepth;halfNormal[lane]=gHalfNormal;halfHit[lane]=gHalfHit;halfColor[lane]=0;
 #endif
  GroupMemoryBarrierWithGroupSync();
-#ifdef GI_RAY_CLAMP
+#if defined(GI_RAY_CLAMP)&&!defined(GI_AVERAGE_PLAIN)
  float3 spreadKeep=0,spreadCut=0;
  if(gRayPending){
   const int lx=int(lane%8u),ly=int(lane/8u);
