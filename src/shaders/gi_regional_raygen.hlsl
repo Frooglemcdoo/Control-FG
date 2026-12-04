@@ -66,7 +66,7 @@ void giAutoRaygen() {
  // indices are a random rotation of the 10 strata (unbiased, stratified). The
  // other slices are marked skipped (weight -1) and Lighting ignores them.
  uint traced=selection.rayCount,rotation=0;
- if(selection.rayCount==4u){ // R565: CHAR RAYS on the guided owned path (word 5 = char | world<<8)
+ if(false){ // R567: per-pixel ray counts in one launch hung the GPU (R564-R566); CHAR RAYS is the overlay again
   const uint4 hdr=charMask.Load4(0);const uint packed=charMask.Load(20);const uint charRays=packed&255u,worldRays=max(packed>>8,1u);
   uint gw,gh;gbuffer.GetDimensions(gw,gh);
   if(charRays>0u&&(packed>>8)!=0u&&hdr.y==gw&&hdr.z==gh&&hdr.w==(gw+31u)/32u){
@@ -119,7 +119,11 @@ void charGIRaygen() {
  const uint2 pixel=DispatchRaysIndex().xy;
  uint gw,gh;gbuffer.GetDimensions(gw,gh);
  if(pixel.x>=gw||pixel.y>=gh)return;
- const uint pass=selection.version,count=max(selection.rayCount,1u);
+ // R567 guided overlay (owned 2-ray frames): local constants b1 = {pass, count, 1, 0},
+ // selection = the owned guide's {epoch, source frame, 2, .25, frame}, and the
+ // producer-packet UAV is the store's per-pixel weight scratch.
+ const bool guided=packetStepPacked==1u;
+ const uint pass=guided?packetWidth:selection.version,count=guided?max(packetHeight,1u):max(selection.rayCount,1u);
  const uint4 hdr=charMask.Load4(0);const uint nearBase=charMask.Load(28);
  bool near=hdr.y==gw&&hdr.z==gh&&hdr.w==(gw+31u)/32u&&nearBase!=0u;
  if(near)near=((charMask.Load((nearBase+pixel.y*hdr.w+pixel.x/32u)*4u)>>(pixel.x&31u))&1u)!=0u;
@@ -129,13 +133,23 @@ void charGIRaygen() {
  GIFrozenReceiver receiver=GIFrozenDecodeReceiver(pixel,gbuffer.Load(int3(pixel,0)),
   linearDepth.Load(int3(pixel,0)).x,clipDepth.Load(int3(pixel,0)).x,system);
  if(!receiver.valid){materials[uint3(pixel,0)]=65534;return;}
- // Stratified over this frame's passes (equal-area strata), cosine-weighted.
- const GIProducerCoordinates draw=GIProducerSample(pixel.x,pixel.y,selection.sampleFrame,7u,pass,count);
- RayDesc ray;ray.Origin=receiver.origin;ray.Direction=GTLocal(receiver.normal,sqrt(draw.v),2*GT_PI*draw.u);ray.TMin=0;
+ RayDesc ray;ray.Origin=receiver.origin;ray.TMin=0;float range=0;uint mask=1;
+ if(guided){
+  // Same guide and mixture as the owned rays, in pairs (2 strata per set); each
+  // set uses its own random sequence, distinct from the owned rays' (set 0).
+  GIAutoTargets frozen=GISelectRegional(receiver.origin,receiver.normal,selection);GIAutoPrepared prepared=GIAutoPrepare(receiver.origin,frozen,selection);
+  const GIAutoDraw g=GIAutoSamplePrepared(pixel,system[69].z+0x9e3779b9u*((pass>>1)+1u),0,pass&1u,receiver.normal,prepared,selection);
+  producerPackets.Store((pixel.y*gw+pixel.x)*4u,asuint(g.weight));
+  ray.Direction=g.direction;range=g.range;mask=g.traceRay?1u:0u;
+ }else{
+  // Stratified over this frame's passes (equal-area strata), cosine-weighted.
+  const GIProducerCoordinates draw=GIProducerSample(pixel.x,pixel.y,selection.sampleFrame,7u,pass,count);
+  ray.Direction=GTLocal(receiver.normal,sqrt(draw.v),2*GT_PI*draw.u);range=draw.range;
+ }
 #ifdef GI_RAY_TMIN
  {const float giDepth=abs(linearDepth.Load(int3(pixel,0)).x);ray.TMin=isfinite(giDepth)?clamp(GI_RAY_TMIN*giDepth,.02f,.08f):.02f;}
 #endif
- ray.TMax=asfloat(controls.x)*(.8f+.4f*draw.range);
+ ray.TMax=asfloat(controls.x)*(.8f+.4f*range);
  Payload payload;payload.slice=0x80000000u; // owned hit convention, slice 0
- TraceRay(scene,RAY_FLAG_NONE,1,0,2,0,ray,payload);
+ TraceRay(scene,RAY_FLAG_NONE,mask,0,2,0,ray,payload);
 }

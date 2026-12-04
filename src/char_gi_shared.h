@@ -1,5 +1,8 @@
 #pragma once
 #include <atomic>
+#include <mutex>
+#include <d3d12.h>
+#include <wrl/client.h>
 // R546 CHAR GI: shared state between the RR stage (writes the character mask
 // into one GPU buffer) and the GI stage (next frame: replaces GI on character
 // pixels). Buffer layout, 32-bit words:
@@ -13,7 +16,16 @@ inline std::atomic<unsigned> mode{0}; // R554: GI-side character passes off by d
 // F10 CHAR RAYS: 0 off, else extra rays traced on character pixels (R552: 4/6/8/10)
 // on top of the game's own 1-ray GI, which stays for the rest of the frame.
 inline std::atomic<unsigned> rays{0};
-inline std::atomic<unsigned> worldRays{0}; // R564: rays per pixel off characters when CHAR RAYS lifts the launch to 10
+inline std::atomic<unsigned> worldRays{0};
+// R567 guided overlay: the owned path's latest guide table (kept alive in a ring).
+inline std::mutex guideMutex;inline Microsoft::WRL::ComPtr<ID3D12Resource> guideRing[8];inline unsigned guideNext=0;
+inline std::atomic<unsigned long long> guideAddress{0};inline std::atomic<unsigned> guideEpoch{0},guideSource{0};
+inline void SetGuide(ID3D12Resource* buffer,unsigned epoch,unsigned source)noexcept{
+ if(!buffer||!epoch||!source)return;
+ std::lock_guard<std::mutex> lock(guideMutex);guideRing[guideNext++&7u]=buffer;
+ guideEpoch.store(epoch,std::memory_order_relaxed);guideSource.store(source,std::memory_order_relaxed);
+ guideAddress.store(buffer->GetGPUVirtualAddress(),std::memory_order_release);
+} // R564: rays per pixel off characters when CHAR RAYS lifts the launch to 10
 // R552 CHAR OVERLAY: set by the GI ray hook when the character passes were
 // recorded for the current frame; the GI evaluator hook then shades them.
 inline std::atomic<unsigned long long> overlayFrame{0};

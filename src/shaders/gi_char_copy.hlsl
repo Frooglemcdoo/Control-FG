@@ -13,7 +13,7 @@ cbuffer Overlay : register(b0, space19) { uint mode; uint pass; uint count; uint
 uint HitsBase(){return (16u+width*height*4u+15u)&~15u;}
 [numthreads(8,16,1)]
 void main(uint3 id:SV_DispatchThreadID) {
- if((mode&15u)==0u){if(all(id==0u))charStore.Store(0,0u);return;}
+ if((mode&7u)==0u){if(all(id==0u))charStore.Store(0,0u);return;}
  if(id.x>=width||id.y>=height)return;
  const uint capacity=mode>>4;
  const uint indexAddress=16u+(id.y*width+id.x)*4u;
@@ -34,5 +34,8 @@ void main(uint3 id:SV_DispatchThreadID) {
  const float4 p=g_rwtPosition_TexcoordY[at];
  const uint address=HitsBase()+(slot*count+pass)*32u;
  charStore.Store4(address,asuint(p));
- charStore.Store4(address+16u,uint4(f32tof16(n.x)|(f32tof16(n.y)<<16),f32tof16(n.z)|(min(material,65535u)<<16),asuint(n.w),0u));
+ // R567: word 3 = this ray's weight (guided overlay writes it to the scratch
+ // after the hit budget; unguided rays weigh 1).
+ const float weight=(mode&8u)?asfloat(charStore.Load(HitsBase()+(192u<<20)+(id.y*width+id.x)*4u)):1.0f;
+ charStore.Store4(address+16u,uint4(f32tof16(n.x)|(f32tof16(n.y)<<16),f32tof16(n.z)|(min(material,65535u)<<16),asuint(n.w),asuint(weight)));
 }

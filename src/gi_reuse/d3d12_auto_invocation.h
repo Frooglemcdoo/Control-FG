@@ -81,6 +81,7 @@ public:
   }
   if(!target.Initialize(selected.buffer.Get(),{epoch,selected.frame,rayCount,rayCount==10?.2f:.25f,frame}))return E_INVALIDARG;
   priorTargets=selected.buffer;
+  if(selected.buffer&&selected.frame!=frame)char_gi::SetGuide(selected.buffer.Get(),epoch,selected.frame); // R567
   if(recycled&&!capturePixels&&recycled->device.Get()==device&&recycled->width==w&&recycled->height==h&&recycled->rays==rayCount){
    training=std::move(recycled->training);cells=std::move(recycled->cells);record=std::move(recycled->record);reusedScratch=true;
   }
@@ -230,6 +231,22 @@ public:
     if(c<=4||c%3600==0)Log("GI_GLOW_R560 path=owned blur=%u apply=%u count=%llu",unsigned(blurred),unsigned(applied),c);
    }else if(!pipelines->evaluator.Record(list,bindings,target,training.Get(),width,height,step,capacity,pixelBytes!=0,evaluatorRoi,roiY,sceneAudit,textureMipOne_,false,motionBytes!=0))return false;
   }
+  // R567 CHAR RAYS: fold this frame's guided overlay rays (Jesse/NPCs) into the target.
+  {const UINT64 of=char_gi::overlayFrame.load(std::memory_order_acquire);
+   if(of!=0&&of==output.frame&&pipelines->charOverlayReady&&!pixelBytes&&!sceneAudit&&
+      char_gi::overlayWidth.load(std::memory_order_relaxed)==width&&char_gi::overlayHeight.load(std::memory_order_relaxed)==height){
+    const UINT k=char_gi::overlayRays.load(std::memory_order_relaxed);const auto store=char_gi::overlayStore.load(std::memory_order_relaxed);
+    const UINT constants[5]={(target.Selection().rayCount&15u)|(D3D12AutoPipelineBundle::OverlayCapacity(width,height,k)<<4),0u,k,width,height};
+    D3D12_RESOURCE_BARRIER all{};all.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;all.UAV.pResource=nullptr;list->ResourceBarrier(1,&all);
+    const bool shaded=store&&pipelines->charShade.RecordOverlay(list,bindings,(width+7)/8,(height+15)/16,store,store,constants,false);
+    list->ResourceBarrier(1,&all);
+    static std::atomic<unsigned long long> n{0};const auto c=++n;
+    if(c<=4||c%600==0)Log("CHAR_OVERLAY_R567 shaded=%u path=owned rays=%u base=%u frame=%llu count=%llu",unsigned(shaded),k,target.Selection().rayCount,of,c);
+   }else if(char_gi::rays.load(std::memory_order_relaxed)){
+    static std::atomic<unsigned long long> m{0};const auto c=++m;
+    if(c<=4||c%1800==0)Log("CHAR_OVERLAY_R567 not_shaded overlay_frame=%llu frame=%u width=%u/%u height=%u/%u",of,unsigned(output.frame),
+     char_gi::overlayWidth.load(),width,char_gi::overlayHeight.load(),height);
+   }}
   // R540 GI HISTORY: temporal accumulation of the final GI target.
   if(gi_auto_capture::history.load(std::memory_order_relaxed)&&pipelines->historyReady&&!pixelBytes&&!sceneAudit){
    bool created=false;const auto address=pipelines->History(ownerDevice.Get(),width,height,&created);

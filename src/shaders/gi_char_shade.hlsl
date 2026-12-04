@@ -33,34 +33,25 @@ void main(uint3 group:SV_GroupID,uint3 local:SV_GroupThreadID,uint3 id:SV_Dispat
  const float4 fade=asfloat(giCB1[17]);const float nearEdge=fade.x-fade.y;
  const float fadeWidth=(fade.y+fade.x)-nearEdge;const float t=saturate((depth-nearEdge)*rcp(fadeWidth));
  const float scale=mad(t*t*(3-2*t),fade.w-fade.z,fade.z);
- // Trim3 limit from the neighbours' current GI (the game's 1-ray result).
- float sum=0,t1=0,t2=0,t3=0;uint n=0;
- [unroll]for(int dy=-2;dy<=2;++dy)[unroll]for(int dx=-2;dx<=2;++dx){
-  if(dx==0&&dy==0)continue;
-  const float v=levels[uint(int(local.y)+2+dy)*12u+uint(int(local.x)+2+dx)];
-  if(v<0)continue;
-  sum+=v;++n;
-  if(v>t1){t3=t2;t2=t1;t1=v;}else if(v>t2){t3=t2;t2=v;}else if(v>t3){t3=v;}
- }
- const bool limit=n>=3u;
- const float trimLevel=n>=6u?(sum-t1-t2-t3)/float(n-3u):(n>=2u?(sum-t1)/float(n-1u):0.0f);
- const float limitValue=6.0f*trimLevel+0.0001f;
- float3 result=0;uint valid=0;
+ // R567: combine with the n0 rays already averaged in the target (mode&15):
+ // (target*n0 + sum(rgb*weight*scale)) / (n0 + valid). No clamp: no light lost.
+ const uint n0=max(mode&15u,1u);
+ float3 sum=0;uint valid=0;
  const uint hits=HitsBase()+slot*count*32u;
  [loop]for(uint r=0;r<count;++r){
   const uint4 a=charStore.Load4(hits+r*32u),b=charStore.Load4(hits+r*32u+16u);
   GISecondaryInput hit;hit.material=b.y>>16;hit.positionUV=a;
   if(hit.material==0xfffeu)continue; // R553: rejected receiver, not a ray result
+  const float weight=asfloat(b.w);
+  if(!isfinite(weight)||weight<0||weight>4)continue;
   hit.normalUV=uint4(asuint(f16tof32(b.x&0xffffu)),asuint(f16tof32(b.x>>16)),asuint(f16tof32(b.y&0xffffu)),b.z);
   GIEvaluateSecondary(receiver,hit);
   const float3 rgb=throughput*asfloat(receiver.r15.xyz);
   if(!all(isfinite(rgb))||any(rgb<0))continue;
-  ++valid;
-  const float3 c=rgb*scale/float(count);
-  const float m=MaxChannel(c);
-  result+=(limit&&m>limitValue)?c*(limitValue/m):c;
+  ++valid;sum+=rgb*(weight*scale);
  }
  if(valid==0u)return;
- result*=float(count)/float(valid);
- g_rwtDiffuseGIColorTarget[id.xy]=float4(result,1);
+ const float4 current=g_rwtDiffuseGIColorTarget[id.xy];
+ const float3 base=all(isfinite(current.rgb))?max(current.rgb,0):0;
+ g_rwtDiffuseGIColorTarget[id.xy]=float4((base*float(n0)+sum)/float(n0+valid),1);
 }

@@ -73,7 +73,7 @@ public:
   std::lock_guard<std::mutex> lock(overlayMutex);
   ++overlayCalls;
   for(size_t i=0;i<retiredOverlay.size();)if(overlayCalls-retiredOverlay[i].call>32){retiredOverlay.erase(retiredOverlay.begin()+i);}else ++i;
-  const UINT64 bytes=OverlayIndexBytes(width,height)+kOverlayHitBudget;
+  const UINT64 bytes=OverlayIndexBytes(width,height)+kOverlayHitBudget+4ull*width*height+256ull; // R567: + weight scratch
   if(overlayStore&&overlayBytes>=bytes)return overlayStore->GetGPUVirtualAddress();
   if(!device||!width||!height)return 0;
   D3D12_HEAP_PROPERTIES hp{};hp.Type=D3D12_HEAP_TYPE_DEFAULT;hp.CreationNodeMask=hp.VisibleNodeMask=1;

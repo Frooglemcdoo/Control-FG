@@ -46,10 +46,7 @@ inline UINT LaunchRays()noexcept {
  // R565 CHAR RAYS (guided owned path): GI MODE AVERAGE with 2 rays launches 4
  // slices (a proven live ray count; 10 freezes the game, see R549/R552);
  // Jesse/NPC pixels trace all 4, every other pixel 2.
- const UINT charRays=char_gi::rays.load(std::memory_order_relaxed);
- if(charRays>chosen&&chosen==2u&&gi_auto_capture::giMode.load(std::memory_order_relaxed)==2u){
-  char_gi::worldRays.store(chosen,std::memory_order_relaxed);return 4u;
- }
+ // R567: CHAR RAYS no longer changes the launch (overlay passes instead).
  char_gi::worldRays.store(0,std::memory_order_relaxed);
  return chosen;
 }

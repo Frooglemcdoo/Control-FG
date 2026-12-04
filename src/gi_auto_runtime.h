@@ -201,11 +201,14 @@ inline void Leave(const gi_native_render_scope::Scope& scope,bool)noexcept {
 // slice 0 for the whole frame as usual. NativePost shades the stored hits.
 inline std::atomic<unsigned long long> overlayRecorded{0},overlaySkipped{0};
 inline void CharOverlaySkip(const char* reason)noexcept{const auto n=++overlaySkipped;if(n<=8||n%1800==0)Log("CHAR_OVERLAY_R552 skipped=%s count=%llu",reason,n);}
-inline void CharOverlay(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RAYS_DESC* desc,ID3D12StateObject* state,UINT64 frame)noexcept {
+inline void CharOverlay(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RAYS_DESC* desc,ID3D12StateObject* state,UINT64 frame,bool guided=false)noexcept {
  const UINT k=char_gi::rays.load(std::memory_order_relaxed);
  if(k!=4u&&k!=6u&&k!=8u&&k!=10u)return;
  const auto mask=char_gi::buffer.load(std::memory_order_acquire);
  if(!mask||GetTickCount64()-char_gi::lastTick.load(std::memory_order_acquire)>=250ull)return CharOverlaySkip("mask_stale");
+ const UINT64 guide=guided?char_gi::guideAddress.load(std::memory_order_acquire):0;
+ const UINT guideEpoch=char_gi::guideEpoch.load(std::memory_order_relaxed),guideSource=char_gi::guideSource.load(std::memory_order_relaxed);
+ if(guided&&(!guide||!guideEpoch||!guideSource||UINT(frame)<guideSource||UINT(frame)-guideSource>6u))return CharOverlaySkip("guide_stale");
  try {
   // Only the game's GI state object carries the character raygen export.
   Microsoft::WRL::ComPtr<ID3D12StateObjectProperties> props;if(FAILED(state->QueryInterface(IID_PPV_ARGS(&props))))return;
@@ -223,18 +226,29 @@ inline void CharOverlay(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RA
   native_lighting::gi_compute_hooks::Mute mute;
   bool ok=true;
   {const UINT reset[5]={0u,0u,k,w,h};ok=bundle->charCopy.RecordOverlay(list,bindings,1,1,store,mask,reset,true);}
+  const UINT64 weights=store+gi_reuse::D3D12AutoPipelineBundle::OverlayIndexBytes(w,h)+gi_reuse::D3D12AutoPipelineBundle::kOverlayHitBudget;
   list->ResourceBarrier(1,&b);
   for(UINT p=0;ok&&p<k;++p){
    unsigned char record[96]{};
    std::memcpy(record,identifier,D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES);
-   std::memcpy(record+32,&mask,8);
-   const UINT selection[5]={p,UINT(frame),k,0u,UINT(frame)};std::memcpy(record+40,selection,sizeof(selection));
+   if(guided){
+    // R567: guide table (t0 space19), the owned selection for 2 rays, weight
+    // scratch as the producer UAV, and {pass, count, guided} in b1 space19.
+    std::memcpy(record+32,&guide,8);
+    const float fraction=.25f;UINT selection[5]={guideEpoch,guideSource,2u,0u,UINT(frame)};std::memcpy(&selection[3],&fraction,4);
+    std::memcpy(record+40,selection,sizeof(selection));
+    std::memcpy(record+64,&weights,8);
+    const UINT controls[4]={p,k,1u,0u};std::memcpy(record+72,controls,sizeof(controls));
+   }else{
+    std::memcpy(record+32,&mask,8);
+    const UINT selection[5]={p,UINT(frame),k,0u,UINT(frame)};std::memcpy(record+40,selection,sizeof(selection));
+   }
    std::memcpy(record+88,&mask,8);
    const auto address=bundle->OverlayRecord(device.Get(),record,sizeof(record));if(!address){ok=false;break;}
    auto pass=*desc;pass.RayGenerationShaderRecord={address,sizeof(record)};
    dispatch(list,&pass);
    list->ResourceBarrier(1,&b);
-   const UINT constants[5]={1u|(capacity<<4),p,k,w,h};
+   const UINT constants[5]={1u|(guided?8u:0u)|(capacity<<4),p,k,w,h};
    ok=bundle->charCopy.RecordOverlay(list,bindings,(w+7)/8,(h+15)/16,store,mask,constants,true);
    list->ResourceBarrier(1,&b);
   }
@@ -243,7 +257,7 @@ inline void CharOverlay(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RA
   char_gi::overlayStore.store(store,std::memory_order_relaxed);char_gi::overlayRays.store(k,std::memory_order_relaxed);
   char_gi::overlayWidth.store(w,std::memory_order_relaxed);char_gi::overlayHeight.store(h,std::memory_order_relaxed);
   char_gi::overlayFrame.store(frame,std::memory_order_release);
-  const auto n=++overlayRecorded;if(n<=4||n%600==0)Log("CHAR_OVERLAY_R552 traced=1 rays=%u capacity=%u width=%u height=%u frame=%llu count=%llu",k,capacity,w,h,frame,n);
+  const auto n=++overlayRecorded;if(n<=4||n%600==0)Log("CHAR_OVERLAY_R552 traced=1 rays=%u capacity=%u width=%u height=%u frame=%llu guided=%u count=%llu",k,capacity,w,h,frame,unsigned(guided),n);
  }catch(...){CharOverlaySkip("exception");}
 }
 // R558 GI PRE-CLEAN CHARACTERS: copy the character mask's near plane into the
@@ -286,6 +300,10 @@ inline bool Ray(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RAYS_DESC*
  if(rays==1u){
   UINT p1=0,ps1=0; // R552: the game's own 1-ray GI stays; add character rays first
   if(Provider("g_uDGIPass",p1)&&p1==0&&Provider("g_uDGIPassCount",ps1)&&ps1==1){CharOverlay(list,desc,state,scope.frame);CharSelect(list,desc,state,scope.frame);}
+ }
+ // R567 CHAR RAYS on the guided owned path: GI MODE AVERAGE, 2 rays.
+ if(rays==2u&&gi_auto_capture::giMode.load(std::memory_order_relaxed)==2u&&gi_auto_dispatch::LaunchRays()==2u&&gi_auto_dispatch::fullRRRays.load()){
+  UINT p2=0,ps2=0;if(Provider("g_uDGIPass",p2)&&p2==0&&Provider("g_uDGIPassCount",ps2)&&ps2==1)CharOverlay(list,desc,state,scope.frame,true);
  }
  if(rays!=10&&rays!=4&&rays!=2)return Skip(6,"ray_count_not_two_four_or_ten");
  // A native 2-ray frame (startup, RR not yet full) has no matching evaluator.
