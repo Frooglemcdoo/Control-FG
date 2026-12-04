@@ -1,3 +1,4 @@
+#include "gpu_marker.h"
 #include "rr_clamp_strength_policy.h"
 #pragma once
 #include "rr_evaluation_tail.h"
@@ -79,6 +80,7 @@ static unsigned int RREvaluationEntry(unsigned int branch, ID3D12GraphicsCommand
             if(!character){static std::atomic<unsigned long long> missing{0};const auto n=++missing;
                 if(n<=4||(n%600)==0)Log("RR_JESSE_BLEND_SKIPPED frame=%llu reason=no_character_mask count=%llu",in.frame,n);}
             float mvX=1.0f,mvY=1.0f;if(ngxGetFloat){float v=0;if(ngxGetFloat(parameters,"MV.Scale.X",&v)==1&&v!=0)mvX=v;if(ngxGetFloat(parameters,"MV.Scale.Y",&v)==1&&v!=0)mvY=v;}
+            toh_marker::Mark(list,L"TOH RR JesseBlend");
             if(ID3D12Resource* blended=RRJesseBlendBeforeEvaluation(list,in.color,character,in.depth,in.motion,mvX,mvY,in.reset!=0,in.width,in.height,in.frame)){
                 RRNativeParameterApi{parameters}.Resource("Color",blended);jesseColor=in.color;
             }
@@ -88,6 +90,7 @@ static unsigned int RREvaluationEntry(unsigned int branch, ID3D12GraphicsCommand
         if(char_gi::MaskWanted()){
             ID3D12Resource* character=RRDiffuseCharacterCurrent(in.frame,in.width,in.height);
             if(!character)CharGIMaskWhyMissing(in.frame,in.width,in.height,guides);
+            toh_marker::Mark(list,L"TOH CharMask begin");
             CharGIMaskBeforeEvaluation(list,character,in.width,in.height,in.frame);
         }
         // Responsivity is supported only by F. Always clear it on other presets.
@@ -98,7 +101,7 @@ static unsigned int RREvaluationEntry(unsigned int branch, ID3D12GraphicsCommand
         const bool lighting=RRNativeLightingReady(in.frame);
         const bool beginEvaluation=rrNativeFrame.BeginEvaluation(in.frame,guides,lighting);
         if(control_rr::DistanceEligible(beginEvaluation,bindings.projectionValid,activePreset,control_rr::RRPresetF))
-            hitDistance=RRDistanceBeforeEvaluation(list,in.depth,in.frame,lighting);
+            {toh_marker::Mark(list,L"TOH RR HitDistance");hitDistance=RRDistanceBeforeEvaluation(list,in.depth,in.frame,lighting);}
         // R419: visible replay coverage is scene content, not a global history epoch.
         if(beginEvaluation)worldReset=worldHistory.Update(RRWorldAlbedoRequested());
         if(beginEvaluation)viewAngleReset=viewAngleHistory.Update(RRWorldPerspectiveGuideRequested());
@@ -108,6 +111,7 @@ static unsigned int RREvaluationEntry(unsigned int branch, ID3D12GraphicsCommand
         distanceReset=distanceHistory.Update(hitDistance!=nullptr);
         clampReset=clampHistory.Update(control_rr_clamp::effective.load(std::memory_order_acquire));
         if(clampReset)Log("RR_CLAMP_CS3_HISTORY_RESET frame=%llu effective=%u",in.frame,control_rr_clamp::effective.load());
+        toh_marker::Mark(list,L"TOH RR before NGX evaluate");
         if(!beginEvaluation||!RRNativeSetGuides(parameters,&bindings,hitDistance,rrNativeFrame.Reset()||presetReset||distanceReset||clampReset||worldReset||viewAngleReset)){
             rrNativeFrame.Fail();control_rr::RRUserPublish(control_rr::RRUserStatus::Stopped);
             Log("RR_FRAME_STOP frame=%llu reason=pre_evaluation_contract hit_distance_required=0 guides=%u lighting=%u native_evaluation_called=0",in.frame,unsigned(guides),unsigned(lighting));

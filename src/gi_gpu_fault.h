@@ -21,6 +21,8 @@ inline void BeforeDevice()noexcept {
  if(SUCCEEDED(settingsResult)){
   settings->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
   settings->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+  Microsoft::WRL::ComPtr<ID3D12DeviceRemovedExtendedDataSettings1> settings1; // R568: marker names
+  if(SUCCEEDED(settings.As(&settings1)))settings1->SetBreadcrumbContextEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
  }
 }
 struct Invocation {std::atomic<UINT64> frame{0},ray{0},compute{0};};
@@ -51,6 +53,28 @@ inline void DumpRemoved(ID3D12Device* d)noexcept {
   }
   Log("GI_FAULT_R467 breadcrumb_nodes=%u truncated=%u",nodes,unsigned(nodes==1024));
  }
+ // R568: marker names (breadcrumb contexts) for every unfinished list.
+ {Microsoft::WRL::ComPtr<ID3D12DeviceRemovedExtendedData1> dred1;
+  if(SUCCEEDED(dred.As(&dred1))){
+   D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT1 c1{};
+   if(SUCCEEDED(dred1->GetAutoBreadcrumbsOutput1(&c1))){
+    unsigned nodes=0;
+    for(auto* n=c1.pHeadAutoBreadcrumbNode;n&&nodes<1024;n=n->pNext,++nodes){
+     const UINT done=n->pLastBreadcrumbValue?*n->pLastBreadcrumbValue:0;
+     if(done>=n->BreadcrumbCount)continue;
+     const wchar_t* lastBefore=L"(none)";UINT lastIndex=0;const wchar_t* firstAfter=L"(none)";UINT afterIndex=0;
+     for(UINT i=0;i<n->BreadcrumbContextsCount;++i){
+      const auto& c=n->pBreadcrumbContexts[i];
+      if(c.BreadcrumbIndex<=done){lastBefore=c.pContextString?c.pContextString:L"?";lastIndex=c.BreadcrumbIndex;}
+      else if(firstAfter[0]==L'('){firstAfter=c.pContextString?c.pContextString:L"?";afterIndex=c.BreadcrumbIndex;}
+     }
+     Log("GI_FAULT_R568 hung node=%u list=%p completed=%u total=%u contexts=%u last_marker_before=%ls@%u next_marker=%ls@%u",
+      nodes,n->pCommandList,done,n->BreadcrumbCount,n->BreadcrumbContextsCount,lastBefore,lastIndex,firstAfter,afterIndex);
+     for(UINT i=0;i<n->BreadcrumbContextsCount&&i<48;++i){const auto& c=n->pBreadcrumbContexts[i];
+      Log("GI_FAULT_R568 marker node=%u index=%u name=%ls",nodes,c.BreadcrumbIndex,c.pContextString?c.pContextString:L"?");}
+    }
+   }else Log("GI_FAULT_R568 contexts_unavailable=1");
+  }else Log("GI_FAULT_R568 dred1_unavailable=1");}
  D3D12_DRED_PAGE_FAULT_OUTPUT page{};
  const auto ph=dred->GetPageFaultAllocationOutput(&page);
  Log("GI_FAULT_R467 page_fault_hr=0x%08lX address=0x%llX",static_cast<unsigned long>(ph),page.PageFaultVA);

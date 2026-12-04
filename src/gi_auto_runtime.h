@@ -1,3 +1,4 @@
+#include "gpu_marker.h"
 #pragma once
 #include "char_gi_shared.h"
 #include "gi_auto_dispatch_bridge.h"
@@ -225,6 +226,7 @@ inline void CharOverlay(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RA
   D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;b.UAV.pResource=nullptr;
   native_lighting::gi_compute_hooks::Mute mute;
   bool ok=true;
+  toh_marker::Mark(list,guided?L"TOH CharOverlay reset (guided)":L"TOH CharOverlay reset");
   {const UINT reset[5]={0u,0u,k,w,h};ok=bundle->charCopy.RecordOverlay(list,bindings,1,1,store,mask,reset,true);}
   const UINT64 weights=store+gi_reuse::D3D12AutoPipelineBundle::OverlayIndexBytes(w,h)+gi_reuse::D3D12AutoPipelineBundle::kOverlayHitBudget;
   list->ResourceBarrier(1,&b);
@@ -246,12 +248,15 @@ inline void CharOverlay(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RA
    std::memcpy(record+88,&mask,8);
    const auto address=bundle->OverlayRecord(device.Get(),record,sizeof(record));if(!address){ok=false;break;}
    auto pass=*desc;pass.RayGenerationShaderRecord={address,sizeof(record)};
+   toh_marker::Mark(list,L"TOH CharOverlay rays");
    dispatch(list,&pass);
    list->ResourceBarrier(1,&b);
+   toh_marker::Mark(list,L"TOH CharOverlay copy");
    const UINT constants[5]={1u|(guided?8u:0u)|(capacity<<4),p,k,w,h};
    ok=bundle->charCopy.RecordOverlay(list,bindings,(w+7)/8,(h+15)/16,store,mask,constants,true);
    list->ResourceBarrier(1,&b);
   }
+  toh_marker::Mark(list,L"TOH CharOverlay done");
   bindings.Restore(list);
   if(!ok)return CharOverlaySkip("record");
   char_gi::overlayStore.store(store,std::memory_order_relaxed);char_gi::overlayRays.store(k,std::memory_order_relaxed);
@@ -286,6 +291,7 @@ inline void CharSelect(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RAY
  }catch(...){}
 }
 inline bool Ray(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RAYS_DESC* desc,ID3D12StateObject* state)noexcept {
+ toh_marker::Mark(list,L"TOH game GI ray dispatch (hook)");
  if(control_diagnostics::BlocksOwnedGI(gi_scene_capture::Enabled()))return Skip(0,"diagnostics_active");
  if(halted.load())return false;
  if(!gi_reuse::ownedRequested.load())return Skip(1,"owned_gi_not_selected");
@@ -382,7 +388,7 @@ inline bool Ray(ID3D12GraphicsCommandList4* list,const D3D12_DISPATCH_RAYS_DESC*
   else gi_auto_capture::fullFrames.fetch_add(1,std::memory_order_relaxed);
 #endif
   gi_gpu_fault::Track(scope.frame,list,false);
-  native_lighting::gi_compute_hooks::Mute mute;activeOwner->PrepareProducer(list);activeOwner->timing.Mark(list,0);dispatch(list,&replacement);activeOwner->timing.Mark(list,1);activeOwner->timing.Resolve(list,0,2);
+  native_lighting::gi_compute_hooks::Mute mute;activeOwner->PrepareProducer(list);activeOwner->timing.Mark(list,0);toh_marker::Mark(list,L"TOH OwnedGI rays");dispatch(list,&replacement);toh_marker::Mark(list,L"TOH OwnedGI rays done");activeOwner->timing.Mark(list,1);activeOwner->timing.Resolve(list,0,2);
   if(collecting){++captureOrdinal;gi_auto_capture::recorded.store(captureOrdinal);}
   gi_gpu_fault::recordedFrame=scope.frame;
   const auto n=++produced;if(n<=32||n%600==0)Log("GI_AUTO_R484 producer=%llu frame=%llu target_source=%u guide_version=%u native_heap_epoch=%llu prior_frame=%u prior_version=%u rays=%u guide_fraction=%.2f scratch_reused=%llu scratch_fresh=%llu estimator=stratified_balance",n,scope.frame,selected.sourceFrame,selected.version,static_cast<unsigned long long>(context.heaps.deviceEpoch),prior.frame,prior.epoch,rays,double(selected.fraction),scratchHits.load(),scratchMisses.load());
@@ -424,6 +430,7 @@ inline bool Shade(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z)noexcept 
 }
 // R538 GI MODE 3: despeckle the game's own 1-ray GI right after its evaluator.
 inline bool NativePost(ID3D12GraphicsCommandList* list,UINT x,UINT y,UINT z)noexcept {
+ toh_marker::Mark(list,L"TOH after game GI evaluator");
  const unsigned giMode=gi_auto_capture::giMode.load(std::memory_order_relaxed);
  bool despeckle=giMode==3u,history=giMode>=3u&&gi_auto_capture::history.load(std::memory_order_relaxed);
  // R541: with F10 GI: NATIVE (Owned GI off, the game's original GI) the NATIVE

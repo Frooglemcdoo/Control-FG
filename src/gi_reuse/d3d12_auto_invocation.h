@@ -1,3 +1,4 @@
+#include "../gpu_marker.h"
 #pragma once
 #include "../char_gi_shared.h"
 #include "motion_export_lease.h"
@@ -169,6 +170,7 @@ public:
 #endif
  bool restirTimed=false;
  bool Shade(ID3D12GraphicsCommandList4* list,const ComputeBindingSnapshot& bindings)noexcept {
+  toh_marker::Mark(list,L"TOH OwnedGI shade begin");
   if(shaded||!pipelines)return false;
   PrepareProducer(list);
   if(pixelBytes||weightBytes){D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;b.UAV.pResource=training.Get();list->ResourceBarrier(1,&b);}
@@ -216,6 +218,7 @@ public:
 #endif
   }else
 #endif
+  toh_marker::Mark(list,L"TOH OwnedGI lighting");
   {
    // R560 GI GLOW (AVERAGE + GI CLAMP ON): Lighting writes its clamped light to
    // per-group records, then blur and apply return it as a wide glow.
@@ -238,6 +241,7 @@ public:
     const UINT k=char_gi::overlayRays.load(std::memory_order_relaxed);const auto store=char_gi::overlayStore.load(std::memory_order_relaxed);
     const UINT constants[5]={(target.Selection().rayCount&15u)|(D3D12AutoPipelineBundle::OverlayCapacity(width,height,k)<<4),0u,k,width,height};
     D3D12_RESOURCE_BARRIER all{};all.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;all.UAV.pResource=nullptr;list->ResourceBarrier(1,&all);
+    toh_marker::Mark(list,L"TOH CharShade (owned)");
     const bool shaded=store&&pipelines->charShade.RecordOverlay(list,bindings,(width+7)/8,(height+15)/16,store,store,constants,false);
     list->ResourceBarrier(1,&all);
     static std::atomic<unsigned long long> n{0};const auto c=++n;
@@ -281,6 +285,7 @@ public:
   D3D12_RESOURCE_BARRIER barrier{};barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
   barrier.Transition={training.Get(),D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE};list->ResourceBarrier(1,&barrier);
   timing.Mark(list,4);
+  toh_marker::Mark(list,L"TOH OwnedGI guide build");
   shaded=pipelines->builder.Record(list,training.Get(),capacity,cells.Get(),output.buffer.Get(),16384,output.frame,output.epoch,.5f,512,1,bindings,priorTargets.Get());
   timing.Mark(list,5);timing.Resolve(list,2,restirTimed?6:4);
   if(shaded&&audit){

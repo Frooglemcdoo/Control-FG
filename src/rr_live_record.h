@@ -1,3 +1,4 @@
+#include "gpu_marker.h"
 #pragma once
 #ifndef RR_SEH_TRY
 #define RR_SEH_TRY __try
@@ -34,7 +35,7 @@ static bool RRLiveRecord(RRLiveOwner* c,RRLiveSlot* s,const RRGuideInputSnapshot
         ++*count;list->SetPipelineState(c->pipeline);
         ++*count;list->SetComputeRoot32BitConstants(0,kRRLiveConstantCount,constants,0);
         ++*count;list->SetComputeRootDescriptorTable(1,s->heap->GetGPUDescriptorHandleForHeapStart());
-        ++*count;list->Dispatch((c->width+15)/16,(c->height+15)/16,1);
+        toh_marker::Mark(list,L"TOH RR guide pass");++*count;list->Dispatch((c->width+15)/16,(c->height+15)/16,1);
         // R554: floor the character diffuse guide (only where the replay covered).
         const unsigned floorStep=control_rr::rrUserAlbedoFloor.load(std::memory_order_relaxed)&3u;
         if(floorStep&&(constants->guideFlags&4u)){

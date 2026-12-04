@@ -1,3 +1,4 @@
+#include "gpu_marker.h"
 #pragma once
 #include "../build/char_gi_mask_compiled.h"
 #include "../build/char_gi_near_compiled.h"
@@ -81,9 +82,11 @@ static void CharGIMaskBeforeEvaluation(ID3D12GraphicsCommandList* list,ID3D12Res
   const UINT words=(width+31)/32;
   const UINT constants[8]={width,height,words,mode,UINT(frame),character?1u:0u,char_gi::rays.load(std::memory_order_relaxed)|(char_gi::worldRays.load(std::memory_order_relaxed)<<8),UINT(char_gi::NearBase(width,height))};
   list->SetComputeRoot32BitConstants(2,8,constants,0);
+  toh_marker::Mark(list,L"TOH CharMask BuildMask");
   list->Dispatch((words+63)/64,height,1);
   D3D12_RESOURCE_BARRIER u{};u.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;u.UAV.pResource=c->buffer;list->ResourceBarrier(1,&u);
-  list->SetPipelineState(c->nearPipeline);list->Dispatch((words+63)/64,height,1); // R552 near plane
+  list->SetPipelineState(c->nearPipeline);toh_marker::Mark(list,L"TOH CharMask BuildNear");list->Dispatch((words+63)/64,height,1); // R552 near plane
+  toh_marker::Mark(list,L"TOH CharMask done");
   list->ResourceBarrier(1,&u);
   if(character){std::swap(b.Transition.StateBefore,b.Transition.StateAfter);list->ResourceBarrier(1,&b);}
   if(character)char_gi::maskStreak.fetch_add(1,std::memory_order_relaxed);else char_gi::maskStreak.store(0,std::memory_order_relaxed);
